@@ -77,6 +77,7 @@ jobs:
           SMC: "1"      # SMC تجريبي: تغير الاتجاه + FVG، أمر معلق (15 دقيقة)
           CLAUDE_DAILY: "1"   # Claude Daily (تجريبي): لندن (كسر مدى آسيا) + نيويورك (رجوع لـ VWAP) باتجاه اليوم
           CRT_NQ: "1"         # ICT CRT + Turtle Soup + CISD على ناسداك (تجريبي، 9:00-11:00 نيويورك)
+          O45_NQ: "1"         # ناسداك 9:45: فوق الافتتاح شراء / تحت بيع، إغلاق 16:00 (تجريبي)
           STRONG_HOURS_ET: "3-17"   # الإشارات خارج هاد الساعات كتجي بتحذير
           TEST_SIGNAL: ${{ github.event.inputs.test_signal == 'true' && '1' || '0' }}
           ALWAYS_SEND: ${{ github.event.inputs.always_send == 'true' && '1' || '0' }}

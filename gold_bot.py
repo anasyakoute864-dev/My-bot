@@ -140,6 +140,7 @@ MAX_SIGNALS_DAY = int(os.getenv("MAX_SIGNALS_DAY", "0"))   # 0 = مطفي. أق�
 DAILY_SUMMARY = os.getenv("DAILY_SUMMARY", "0") == "1"      # ملخص يومي فتليغرام (من 17:00 نيويورك)
 SWING = os.getenv("SWING", "0") == "1"                      # Claude Swing: سوينغ 1 ساعة (Donchian 20/10 شراء فقط)
 SMC = os.getenv("SMC", "0") == "1"                          # SMC تجريبي: تغير الاتجاه + FVG (15 دقيقة)
+O45_NQ = os.getenv("O45_NQ", "0") == "1"                   # ناسداك: 9:45 فوق/تحت الافتتاح، إغلاق 16:00 (تجريبي)
 CRT_NQ = os.getenv("CRT_NQ", "0") == "1"                   # ICT CRT+Turtle Soup+CISD على ناسداك (تجريبي)
 CDAILY = os.getenv("CLAUDE_DAILY", "0") == "1"             # Claude Daily: إشارتين فالنهار (لندن + نيويورك) باتجاه اليوم
 COOLDOWN_MIN = int(os.getenv("SIGNAL_COOLDOWN_MIN", "0"))   # 0 = مطفي. كيمنع إشارة فنفس الاتجاه من بعد أخرى داخل هاد المدة (ما كنزيدوش فنفس الحركة)
@@ -222,6 +223,17 @@ def crt_message(x):
             f"⚠️ الأسعار ديال NQ فيوتشرز؛ US100 عند الوسيط ممكن يختلف، فاعتمد على المسافات (الستوب/الهدف) من سعر دخولك.\n"
             f"⚠️ الباكتيست كان خاسر (46% ربح)، جرّبها بلوت صغير بزاف.\n"
             f"🕒 وقت الإشارة: {et} (نيويورك)")
+
+
+def o45_message(x):
+    buy = x["side"] == 1
+    return (f"🧪 ناسداك 9:45 (تجريبي)\n"
+            f"{'شراء' if buy else 'بيع'} ناسداك NQ {'⬆️' if buy else '⬇️'} @ {x['entry']:.0f}\n"
+            f"السبب: السعر {'فوق' if buy else 'تحت'} افتتاح 9:30 ({x['open']:.0f})\n"
+            f"وقف حماية: 🔴 {x['sl']:.0f} (1%) - اختياري\n"
+            f"الخروج: ⏰ 16:00 نيويورك (إغلاق السوق)\n"
+            f"⚠️ أسعار NQ فيوتشرز؛ اعتمد على المسافات فـUS100. الباكتيست على ناسداك كان خاسر (59 يوم، عينة صغيرة)، فلوت صغير بزاف.\n"
+            f"🕒 {pd.Timestamp(x['t']).strftime('%H:%M')} (نيويورك)")
 
 
 def day_trades(tracked, day):
@@ -483,6 +495,22 @@ def main():
         except Exception as e:
             print("smc failed:", type(e).__name__, e)
 
+    o45 = state.get("o45") or {}
+    if O45_NQ:
+        try:
+            import orb945_live, crt_live, yfinance as yf_
+            now_u = pd.Timestamp.now(tz="UTC"); now_e = now_u.tz_convert("America/New_York")
+            if now_e.weekday() < 5 and (now_e.hour >= 9):
+                df_o = crt_live.load_nq(yf_)
+                for x in orb945_live.detect(df_o, now_u):
+                    if o45.get("key") != x["key"]:
+                        send(o45_message(x)); o45 = {"key": x["key"], "side": x["side"], "entry": x["entry"], "x": False}
+                if o45 and not o45.get("x") and o45.get("key", "").endswith(str(now_e.date())) and (now_e.hour == 15 and now_e.minute >= 50 or now_e.hour == 16 and now_e.minute < 30):
+                    send(f"🧪 ناسداك 9:45: ⏰ وقت الإغلاق (16:00 نيويورك). سد صفقة {'الشراء' if o45['side'] == 1 else 'البيع'} @ {o45['entry']:.0f} دابا.")
+                    o45["x"] = True
+        except Exception as e:
+            print("o45 failed:", type(e).__name__, e)
+
     crk = list(state.get("crk") or [])
     if CRT_NQ:
         try:
@@ -524,7 +552,7 @@ def main():
 
     # نحفظو الحالة بعد الإرسال، باش إيلا فشل تيليغرام نعاودو نرسلو فالمرة الجاية
     with open(STATE, "w") as f:
-        json.dump({"tr": (tr if result else (state.get("tr") or []))[-30:], "sk": sk[-20:], "cr": cr_sent if cr_sent is not None else state.get("cr"), "ds": ds, "sw": sw, "sw2": sw2, "fb": fb, "smk": smk[-20:], "cdk": cdk[-20:], "crk": crk[-20:]}, f)
+        json.dump({"tr": (tr if result else (state.get("tr") or []))[-30:], "sk": sk[-20:], "cr": cr_sent if cr_sent is not None else state.get("cr"), "ds": ds, "sw": sw, "sw2": sw2, "fb": fb, "smk": smk[-20:], "cdk": cdk[-20:], "crk": crk[-20:], "o45": o45}, f)
 
 
 if __name__ == "__main__":
