@@ -7,8 +7,8 @@ def _dir_candle(b, side):          # شمعة فاتجاه السحب (side=-1: 
     return b["close"] > b["open"] if side == -1 else b["close"] < b["open"]
 
 
-def load_nq(yf, period="5d"):
-    d = yf.download("NQ=F", interval="5m", period=period, auto_adjust=False, progress=False)
+def load_nq(yf, period="5d", sym="NQ=F"):
+    d = yf.download(sym, interval="5m", period=period, auto_adjust=False, progress=False)
     if hasattr(d.columns, "levels"):
         d.columns = [c[0] for c in d.columns]
     d = d.dropna(subset=["Close"]).copy()

@@ -140,6 +140,7 @@ MAX_SIGNALS_DAY = int(os.getenv("MAX_SIGNALS_DAY", "0"))   # 0 = مطفي. أق�
 DAILY_SUMMARY = os.getenv("DAILY_SUMMARY", "0") == "1"      # ملخص يومي فتليغرام (من 17:00 نيويورك)
 SWING = os.getenv("SWING", "0") == "1"                      # Claude Swing: سوينغ 1 ساعة (Donchian 20/10 شراء فقط)
 SMC = os.getenv("SMC", "0") == "1"                          # SMC تجريبي: تغير الاتجاه + FVG (15 دقيقة)
+O45_GOLD = os.getenv("O45_GOLD", "0") == "1"               # الذهب: 9:45 فوق/تحت الافتتاح، إغلاق 16:00، ستوب 40
 O45_NQ = os.getenv("O45_NQ", "0") == "1"                   # ناسداك: 9:45 فوق/تحت الافتتاح، إغلاق 16:00 (تجريبي)
 CRT_NQ = os.getenv("CRT_NQ", "0") == "1"                   # ICT CRT+Turtle Soup+CISD على ناسداك (تجريبي)
 CDAILY = os.getenv("CLAUDE_DAILY", "0") == "1"             # Claude Daily: إشارتين فالنهار (لندن + نيويورك) باتجاه اليوم
@@ -233,6 +234,17 @@ def o45_message(x):
             f"وقف حماية: 🔴 {x['sl']:.0f} (1%) - اختياري\n"
             f"الخروج: ⏰ 16:00 نيويورك (إغلاق السوق)\n"
             f"⚠️ أسعار NQ فيوتشرز؛ اعتمد على المسافات فـUS100. الباكتيست على ناسداك كان خاسر (59 يوم، عينة صغيرة)، فلوت صغير بزاف.\n"
+            f"🕒 {pd.Timestamp(x['t']).strftime('%H:%M')} (نيويورك)")
+
+
+def o45g_message(x, off):
+    buy = x["side"] == 1
+    return (f"🧪 الذهب 9:45 (تجريبي)\n"
+            f"{'شراء' if buy else 'بيع'} الذهب {'⬆️' if buy else '⬇️'} @ {x['entry'] + off:.0f}\n"
+            f"السبب: السعر {'فوق' if buy else 'تحت'} افتتاح 9:30 نيويورك ({x['open'] + off:.0f})\n"
+            f"وقف الخسارة: 🔴 {x['sl'] + off:.0f} (40 نقطة)\n"
+            f"الخروج: ⏰ 16:00 نيويورك (غنذكرك)\n"
+            f"ℹ️ الباكتيست (59 يوم، 49 صفقة): نسبة ربح 49%، المجموع +160 نقطة، عينة صغيرة.\n"
             f"🕒 {pd.Timestamp(x['t']).strftime('%H:%M')} (نيويورك)")
 
 
@@ -511,6 +523,27 @@ def main():
         except Exception as e:
             print("o45 failed:", type(e).__name__, e)
 
+    o45g = state.get("o45g") or {}
+    if O45_GOLD:
+        try:
+            import orb945_live, crt_live, yfinance as yf_
+            now_u = pd.Timestamp.now(tz="UTC"); now_e = now_u.tz_convert("America/New_York")
+            if now_e.weekday() < 5 and now_e.hour >= 9:
+                df_g = crt_live.load_nq(yf_, sym="GC=F")
+                for x in orb945_live.detect(df_g, now_u, stop_pts=40):
+                    if o45g.get("key") != x["key"]:
+                        spot = spot_price() if SPOT_ADJUST else None
+                        fut = futures_now()
+                        if fut is None:
+                            fut = x["entry"]
+                        off = (spot - fut) if spot is not None and abs(spot - fut) <= 60 else 0.0
+                        send(o45g_message(x, off)); o45g = {"key": x["key"], "side": x["side"], "entry": x["entry"] + off, "x": False}
+                if o45g and not o45g.get("x") and o45g.get("key", "").endswith(str(now_e.date())) and (now_e.hour == 15 and now_e.minute >= 50 or now_e.hour == 16 and now_e.minute < 30):
+                    send(f"🧪 الذهب 9:45: ⏰ وقت الإغلاق (16:00 نيويورك). سد صفقة {'الشراء' if o45g['side'] == 1 else 'البيع'} @ {o45g['entry']:.0f} دابا.")
+                    o45g["x"] = True
+        except Exception as e:
+            print("o45 gold failed:", type(e).__name__, e)
+
     crk = list(state.get("crk") or [])
     if CRT_NQ:
         try:
@@ -552,7 +585,7 @@ def main():
 
     # نحفظو الحالة بعد الإرسال، باش إيلا فشل تيليغرام نعاودو نرسلو فالمرة الجاية
     with open(STATE, "w") as f:
-        json.dump({"tr": (tr if result else (state.get("tr") or []))[-30:], "sk": sk[-20:], "cr": cr_sent if cr_sent is not None else state.get("cr"), "ds": ds, "sw": sw, "sw2": sw2, "fb": fb, "smk": smk[-20:], "cdk": cdk[-20:], "crk": crk[-20:], "o45": o45}, f)
+        json.dump({"tr": (tr if result else (state.get("tr") or []))[-30:], "sk": sk[-20:], "cr": cr_sent if cr_sent is not None else state.get("cr"), "ds": ds, "sw": sw, "sw2": sw2, "fb": fb, "smk": smk[-20:], "cdk": cdk[-20:], "crk": crk[-20:], "o45": o45, "o45g": o45g}, f)
 
 
 if __name__ == "__main__":

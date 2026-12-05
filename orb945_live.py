@@ -4,7 +4,7 @@ import pandas as pd
 STOP_PCT = 0.01   # ستوب حماية (1% من الدخول)
 
 
-def detect(d, now, stale_min=20):
+def detect(d, now, stale_min=20, stop_pts=None):
     t = now.tz_convert("America/New_York")
     if t.weekday() >= 5:
         return []
@@ -19,4 +19,4 @@ def detect(d, now, stale_min=20):
     side = 1 if e > o else -1 if e < o else 0
     if not side:
         return []
-    return [{"key": f"o45|{t.date()}", "side": side, "entry": e, "open": o, "sl": e * (1 - side * STOP_PCT), "t": t.isoformat()}]
+    return [{"key": f"o45|{t.date()}", "side": side, "entry": e, "open": o, "sl": (e - side * stop_pts) if stop_pts else e * (1 - side * STOP_PCT), "t": t.isoformat()}]
