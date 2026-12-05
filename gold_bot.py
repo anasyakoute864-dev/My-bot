@@ -140,6 +140,7 @@ MAX_SIGNALS_DAY = int(os.getenv("MAX_SIGNALS_DAY", "0"))   # 0 = مطفي. أق�
 DAILY_SUMMARY = os.getenv("DAILY_SUMMARY", "0") == "1"      # ملخص يومي فتليغرام (من 17:00 نيويورك)
 SWING = os.getenv("SWING", "0") == "1"                      # Claude Swing: سوينغ 1 ساعة (Donchian 20/10 شراء فقط)
 SMC = os.getenv("SMC", "0") == "1"                          # SMC تجريبي: تغير الاتجاه + FVG (15 دقيقة)
+CRT_NQ = os.getenv("CRT_NQ", "0") == "1"                   # ICT CRT+Turtle Soup+CISD على ناسداك (تجريبي)
 CDAILY = os.getenv("CLAUDE_DAILY", "0") == "1"             # Claude Daily: إشارتين فالنهار (لندن + نيويورك) باتجاه اليوم
 COOLDOWN_MIN = int(os.getenv("SIGNAL_COOLDOWN_MIN", "0"))   # 0 = مطفي. كيمنع إشارة فنفس الاتجاه من بعد أخرى داخل هاد المدة (ما كنزيدوش فنفس الحركة)
 
@@ -205,6 +206,21 @@ def cdaily_message(x, off):
             f"الهدف: 🎯 {x['tp'] + off:.0f}\n"
             f"وقف الخسارة: 🔴 {x['sl'] + off:.0f}\n"
             f"الخروج: ⏰ {x['exit']}:00 نيويورك إيلا ما ضربش الهدف ولا الستوب\n"
+            f"🕒 وقت الإشارة: {et} (نيويورك)")
+
+
+def crt_message(x):
+    et = pd.Timestamp(x["t"]).strftime("%H:%M")
+    buy = x["side"] == 1
+    return (f"🧪 ICT CRT (تجريبي) - ناسداك NQ\n"
+            f"{'شراء' if buy else 'بيع'} ناسداك {'⬆️' if buy else '⬇️'} @ {x['entry']:.0f}\n"
+            f"الهدف الأول: 🎯 {x['tp1']:.0f} (1R)\n"
+            f"الهدف التاني (السيولة): 🎯 {x['tp2']:.0f}\n"
+            f"وقف الخسارة: 🔴 {x['sl']:.0f} ({x['risk']:.0f} نقطة)\n"
+            f"سحب سيولة (Turtle Soup) من مجال 8:00 [{x['lo8']:.0f}-{x['hi8']:.0f}] + تأكيد CISD\n"
+            f"الخروج: ⏰ 16:00 نيويورك إيلا ما ضربش حاجة\n"
+            f"⚠️ الأسعار ديال NQ فيوتشرز؛ US100 عند الوسيط ممكن يختلف، فاعتمد على المسافات (الستوب/الهدف) من سعر دخولك.\n"
+            f"⚠️ الباكتيست كان خاسر (46% ربح)، جرّبها بلوت صغير بزاف.\n"
             f"🕒 وقت الإشارة: {et} (نيويورك)")
 
 
@@ -467,6 +483,17 @@ def main():
         except Exception as e:
             print("smc failed:", type(e).__name__, e)
 
+    crk = list(state.get("crk") or [])
+    if CRT_NQ:
+        try:
+            import crt_live, yfinance as yf_
+            df_n = crt_live.load_nq(yf_)
+            for x in [x for x in crt_live.detect(df_n, pd.Timestamp.now(tz="UTC")) if x["key"] not in crk]:
+                send(crt_message(x))
+                crk.append(x["key"])
+        except Exception as e:
+            print("crt failed:", type(e).__name__, e)
+
     cdk = list(state.get("cdk") or [])
     if result and CDAILY:
         try:
@@ -497,7 +524,7 @@ def main():
 
     # نحفظو الحالة بعد الإرسال، باش إيلا فشل تيليغرام نعاودو نرسلو فالمرة الجاية
     with open(STATE, "w") as f:
-        json.dump({"tr": (tr if result else (state.get("tr") or []))[-30:], "sk": sk[-20:], "cr": cr_sent if cr_sent is not None else state.get("cr"), "ds": ds, "sw": sw, "sw2": sw2, "fb": fb, "smk": smk[-20:], "cdk": cdk[-20:]}, f)
+        json.dump({"tr": (tr if result else (state.get("tr") or []))[-30:], "sk": sk[-20:], "cr": cr_sent if cr_sent is not None else state.get("cr"), "ds": ds, "sw": sw, "sw2": sw2, "fb": fb, "smk": smk[-20:], "cdk": cdk[-20:], "crk": crk[-20:]}, f)
 
 
 if __name__ == "__main__":
