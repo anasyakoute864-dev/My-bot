@@ -40,6 +40,7 @@ CRABEL_TP = float(os.getenv("CRABEL_TP", "0"))                  # TP بمضاع�
 ICT_HTF = os.getenv("ICT_HTF", "0") == "1"          # 1 = ما نداخلش ضد الاتجاه اليومي
 ICT_FRACS = [0.35, 0.5, 0.65, 0.8, 1.0]             # الأهداف = نسب من المسافة للطرف الآخر ديال الرينج
 SCALP_STOP_ATR = float(os.getenv("SCALP_STOP_ATR", "5.0"))   # الستوب = X ATR
+SCALP_MAX_STOP = float(os.getenv("SCALP_MAX_STOP", "0"))     # سقف الستوب بالدولار (3 = 30 بيب). 0 = بلا سقف
 SCALP_TARGETS = [float(x) for x in os.getenv("SCALP_TARGETS", "0.25,0.5,0.65,0.8,1.0").split(",")]   # 5 أهداف بـ ATR
 # تواريخ/ساعات الأخبار القوية بتوقيت UTC (البوت ما كيدخلش ساعة قبل وساعة بعد)
 # المصادر: federalreserve.gov (FOMC) و bls.gov/schedule (CPI, NFP). تأكد منها من وقت لآخر، وزيد 2027 فآخر السنة.
@@ -638,6 +639,8 @@ def _evaluate(df, dd, macro=0.0, macro_notes=None, verbose=True, now=None):
     side = 1 if score > 0 else -1
     if STYLE == "scalp":
         risk = SCALP_STOP_ATR * a
+        if SCALP_MAX_STOP > 0:
+            risk = min(risk, SCALP_MAX_STOP)
         sl = price - side * risk
         tg = [price + side * k * a for k in SCALP_TARGETS]
         out(f"✅ [scalp] {'BUY' if side==1 else 'SELL'} @ {price:.2f}  Stop {sl:.2f}  Targets {[round(t,2) for t in tg]}")

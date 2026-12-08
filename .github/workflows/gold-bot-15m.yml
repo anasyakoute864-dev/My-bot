@@ -54,6 +54,7 @@ jobs:
           MIN_SCORE: "3"
           TRADE_HOURS_ET: "off"   # الاستراتيجية ديالنا (السكور): 24/24 (الـ backtest كان أحسن فـ 3-12 نيويورك)
           SIGNAL_STYLE: scalp
+          SCALP_MAX_STOP: "3"   # سقف الستوب 3$ = 30 بيب (طلب المستخدم؛ الباكتيست الحي: 35% ربح، أضعف من الستوب العادي)
           SCALP_STOP_ATR: "2.5"   # ستوب 2.5 ATR + الستوب للدخول من بعد الهدف الأول (backtest: PF 2.0)
           SCALP_TARGETS: "0.75,1,1.5,2,2.5"   # 5 أهداف بـ ATR
           SYMBOL: GC=F
