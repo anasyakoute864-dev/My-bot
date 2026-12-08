@@ -207,7 +207,7 @@ for mode in ("last8",):
             if n: print(f"{mode} هدف={tpmode} قاعدة={rule}: صفقات={n} (تخطينا {sk}) ربح={w} خسارة={l} ({100*w/n:.0f}%) مجموع={tot:+.0f}$ (0.13: {tot*13:+.0f}$) ستوب متوسط={np.mean(risks):.1f}$")
 
 print("\n=== الهدف الأول = k × الستوب ببنية السوق (RR) ===")
-for kR in (0.5, 0.75, 1.0, 1.5):
+for kR in (0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5):
     w = l = o = 0; tot = 0.0; risks = []
     for s in sig:
         if s["kind"] != "score": continue
