@@ -132,3 +132,19 @@ for cap in (2, 3, 5, 10, 0):
             l1 += 1; p1 += pts; lad += pts
     n = w1 + l1
     print(f"stop={'الأصلي' if cap==0 else cap}: ربح={w1} خسارة={l1} ({100*w1/n:.0f}%) TP1-فقط={p1:+.0f} سلم={lad:+.0f}")
+
+print("\n=== هدف ثابت بالدولار × ستوب (على إشارات السكور، دخول فوري) ===")
+for tpd in (6, 8, 12, 15):
+    for cap in (3, 5, 10, 15, 0):
+        w = l = o = 0; tot = 0.0; worst = 0.0
+        for s in sig:
+            if s["kind"] != "score": continue
+            d = D["gold"]; ts = et(s["send_utc"]); t0 = ts.floor("5min"); A = anchor(d, t0)
+            side, E = s["side"], s["entry"]
+            slp = s["sl"] if cap == 0 or abs(E - s["sl"]) < cap else (E - cap if side == 1 else E + cap)
+            st, pts, _ = sim(d, t0, side, A, E, slp, tp=E + side * tpd)
+            if st == "TP": w += 1; tot += pts
+            elif st == "SL": l += 1; tot += pts; worst = min(worst, pts)
+            else: o += 1; tot += pts
+        n = w + l + o
+        print(f"TP={tpd}$ ({tpd*10}بيب) stop={'الأصلي' if cap==0 else str(cap)+'$'}: ربح={w} خسارة={l} مفتوحة={o} ({100*w/n:.0f}%) مجموع={tot:+.0f}$ لوت0.01 = {tot*13:+.0f}$ لوت0.13 | أسوأ={worst:.0f}")
