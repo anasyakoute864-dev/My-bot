@@ -183,3 +183,25 @@ for mode in ("last4", "last8", "last16", "pivot"):
             else: o += 1; tot += pts
         n = w + l + o
         if n: print(f"{mode:7} TP={tpd}$: n={n} ربح={w} خسارة={l} ({100*w/n:.0f}%) مجموع={tot:+.0f}$ (0.13: {tot*13:+.0f}$) | الستوب متوسط={np.mean(risks):.1f}$ min={min(risks):.1f} max={max(risks):.1f}")
+
+print("\n=== ستوب ببنية السوق بشرط الستوب <= مسافة الهدف الأول (1R) ===")
+for mode in ("last8",):
+    for tpmode in ("tp1_msg", "tp8"):
+        for rule in ("cap", "skip", "none"):
+            w = l = o = sk = 0; tot = 0.0; risks = []
+            for s in sig:
+                if s["kind"] != "score": continue
+                d = D["gold"]; ts = et(s["send_utc"]); t0 = ts.floor("5min"); A = anchor(d, t0)
+                side, E = s["side"], s["entry"]
+                tpd = abs(s["tps"][0] - E) if tpmode == "tp1_msg" else 8.0
+                lvl = struct_stop(t0, side, A, mode)
+                risk = min(max(abs(A - lvl), 3.0), 25.0)
+                if rule == "cap": risk = min(risk, tpd)
+                elif rule == "skip" and risk > tpd: sk += 1; continue
+                risks.append(risk)
+                st, pts, _ = sim(d, t0, side, A, E, E - side * risk, tp=E + side * tpd)
+                if st == "TP": w += 1; tot += pts
+                elif st == "SL": l += 1; tot += pts
+                else: o += 1; tot += pts
+            n = w + l + o
+            if n: print(f"{mode} هدف={tpmode} قاعدة={rule}: صفقات={n} (تخطينا {sk}) ربح={w} خسارة={l} ({100*w/n:.0f}%) مجموع={tot:+.0f}$ (0.13: {tot*13:+.0f}$) ستوب متوسط={np.mean(risks):.1f}$")
