@@ -44,6 +44,7 @@ SCALP_STOP_MODE = os.getenv("SCALP_STOP_MODE", "atr")           # atr | struct (
 SCALP_STRUCT_BARS = int(os.getenv("SCALP_STRUCT_BARS", "8"))
 SCALP_STRUCT_MIN = float(os.getenv("SCALP_STRUCT_MIN", "3"))
 SCALP_STRUCT_MAX = float(os.getenv("SCALP_STRUCT_MAX", "25"))
+SCALP_TARGETS_R = [float(x) for x in os.getenv("SCALP_TARGETS_R", "").split(",") if x.strip()]   # أهداف بـR (مضاعفات الستوب): مثلا 1,1.5,2,2.5,3
 SCALP_MAX_STOP = float(os.getenv("SCALP_MAX_STOP", "0"))     # سقف الستوب بالدولار (3 = 30 بيب). 0 = بلا سقف
 SCALP_TARGETS = [float(x) for x in os.getenv("SCALP_TARGETS", "0.25,0.5,0.65,0.8,1.0").split(",")]   # 5 أهداف بـ ATR
 # تواريخ/ساعات الأخبار القوية بتوقيت UTC (البوت ما كيدخلش ساعة قبل وساعة بعد)
@@ -650,7 +651,10 @@ def _evaluate(df, dd, macro=0.0, macro_notes=None, verbose=True, now=None):
         elif SCALP_MAX_STOP > 0:
             risk = min(risk, SCALP_MAX_STOP)
         sl = price - side * risk
-        tg = [price + side * k * a for k in SCALP_TARGETS]
+        if SCALP_TARGETS_R:
+            tg = [price + side * k * risk for k in SCALP_TARGETS_R]
+        else:
+            tg = [price + side * k * a for k in SCALP_TARGETS]
         out(f"✅ [scalp] {'BUY' if side==1 else 'SELL'} @ {price:.2f}  Stop {sl:.2f}  Targets {[round(t,2) for t in tg]}")
         res.update(decision="trade", side=side, entry=float(price), sl=float(sl), tp1=float(tg[0]),
                    tp2=float(tg[-1]), rr=float(abs(tg[0] - price) / risk), risk=float(risk),
