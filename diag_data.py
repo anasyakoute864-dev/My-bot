@@ -1,5 +1,5 @@
 import os
-os.environ.update({"ENTRY_TF": "15m", "MIN_SCORE": "3", "SIGNAL_STYLE": "scalp", "SCALP_STOP_ATR": "2.5", "SCALP_TARGETS": "0.75,1,1.5,2,2.5", "SCALP_STOP_MODE": "struct", "SCALP_TARGETS_R": "1,1.5,2,2.5,3", "TRADE_HOURS_ET": "off"})
+os.environ.update({"ENTRY_TF": "15m", "MIN_SCORE": "3", "SIGNAL_STYLE": "scalp", "SCALP_STOP_ATR": "2.5", "SCALP_TARGETS": "0.75,1,1.5,2,2.5", "SCALP_STOP_MODE": "struct", "SCALP_TARGETS_R": "0.25,0.5,1,1.5,2", "SCALP_TP1_MIN": "2", "TRADE_HOURS_ET": "off"})
 import gold_analyzer as ga, io, contextlib
 print("T mode", ga.SCALP_STOP_MODE, ga.STYLE, ga.ENTRY_TF)
 n = 0
