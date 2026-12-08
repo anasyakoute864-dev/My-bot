@@ -205,3 +205,18 @@ for mode in ("last8",):
                 else: o += 1; tot += pts
             n = w + l + o
             if n: print(f"{mode} هدف={tpmode} قاعدة={rule}: صفقات={n} (تخطينا {sk}) ربح={w} خسارة={l} ({100*w/n:.0f}%) مجموع={tot:+.0f}$ (0.13: {tot*13:+.0f}$) ستوب متوسط={np.mean(risks):.1f}$")
+
+print("\n=== الهدف الأول = k × الستوب ببنية السوق (RR) ===")
+for kR in (0.5, 0.75, 1.0, 1.5):
+    w = l = o = 0; tot = 0.0; risks = []
+    for s in sig:
+        if s["kind"] != "score": continue
+        d = D["gold"]; ts = et(s["send_utc"]); t0 = ts.floor("5min"); A = anchor(d, t0)
+        side, E = s["side"], s["entry"]
+        lvl = struct_stop(t0, side, A, "last8"); risk = min(max(abs(A - lvl), 3.0), 25.0); risks.append(risk)
+        st, pts, _ = sim(d, t0, side, A, E, E - side * risk, tp=E + side * risk * kR)
+        if st == "TP": w += 1; tot += pts
+        elif st == "SL": l += 1; tot += pts
+        else: o += 1; tot += pts
+    n = w + l + o
+    print(f"RR TP1={kR}R: ربح={w} خسارة={l} مفتوحة={o} ({100*w/n:.0f}%) مجموع={tot:+.0f}$ (0.13: {tot*13:+.0f}$) ستوب={np.mean(risks):.1f}$ هدف={np.mean(risks)*kR:.1f}$")
