@@ -142,6 +142,7 @@ SWING = os.getenv("SWING", "0") == "1"                      # Claude Swing: سو
 SMC = os.getenv("SMC", "0") == "1"                          # SMC تجريبي: تغير الاتجاه + FVG (15 دقيقة)
 O45_GOLD = os.getenv("O45_GOLD", "0") == "1"               # الذهب: 9:45 فوق/تحت الافتتاح، إغلاق 16:00، ستوب 40
 O45_NQ = os.getenv("O45_NQ", "0") == "1"                   # ناسداك: 9:45 فوق/تحت الافتتاح، إغلاق 16:00 (تجريبي)
+SWING_KEYS = os.getenv("SWING_KEYS", "sw,sw2").split(",")   # sw = هدف 1R، sw2 = هدف 0.5R
 CRT_NQ = os.getenv("CRT_NQ", "0") == "1"                   # ICT CRT+Turtle Soup+CISD على ناسداك (تجريبي)
 CDAILY = os.getenv("CLAUDE_DAILY", "0") == "1"             # Claude Daily: إشارتين فالنهار (لندن + نيويورك) باتجاه اليوم
 COOLDOWN_MIN = int(os.getenv("SIGNAL_COOLDOWN_MIN", "0"))   # 0 = مطفي. كيمنع إشارة فنفس الاتجاه من بعد أخرى داخل هاد المدة (ما كنزيدوش فنفس الحركة)
@@ -469,7 +470,7 @@ def main():
     for key, tpr, tag in (("sw", None, ""), ("sw2", 0.5, " ⚡ هدف قريب 0.5R")):
         cur = state.get(key)
         sw_states[key] = cur
-        if not (result and SWING):
+        if key not in SWING_KEYS or not (result and SWING):
             continue
         try:
             import swing_live

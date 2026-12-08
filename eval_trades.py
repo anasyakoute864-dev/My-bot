@@ -43,6 +43,7 @@ def sim(d, t0, side, A, E, sl, tp=None, exit_t=None, tps=None, fill=None, cancel
 
 def et(s): return pd.Timestamp(s, tz="UTC").tz_convert("America/New_York")
 rows = []
+ladder = []
 swx = collections.defaultdict(list)
 for s in sig:
     if s["kind"] == "swing_exit": swx[s["variant"]].append(s)
@@ -68,6 +69,18 @@ for s in sig:
         for j, tpj in enumerate(tps):
             r = sim(d, t0, side, A, E, s["sl"], tp=tpj)
             if r[0] == "TP": mx = j + 1
+        # سلم الأهداف: 5 أجزاء متساوية. قبل TP1 الستوب الأصلي؛ من بعد TP1 الستوب = الدخول
+        tot = 0.0
+        if st == "TP":
+            for tpj in tps:
+                r = sim(d, t0, side, A, E, s["sl"], tp=tpj)
+                if r[0] == "TP": tot += abs(tpj - E)
+                else:
+                    # ما وصلش هاد الهدف: خروج فالدخول (0) إلا رجع السعر ليه من بعد TP1، وإلا فالسعر الحالي
+                    tot += 0.0
+            tot /= len(tps)
+        elif st == "SL": tot = pts
+        ladder.append(tot)
         res = (st, pts, mx)
     elif k in ("crabel", "daily"):
         res = sim(d, t0, side, A, E, s["sl"], tp=s["tp"], exit_t=exit_t)[:2] + (None,)
@@ -96,3 +109,5 @@ for k, v in sorted(by.items()):
     w = sum(1 for r in closed if r[5] > 0); l = sum(1 for r in closed if r[5] <= 0)
     op = [r for r in v if r[4] == "open"]; nf = [r for r in v if r[4] in ("no-fill", "cancelled", "pending")]
     print(f"{k:14} n={len(v)} مسدودة={len(closed)} ربح={w} خسارة={l} مفتوحة={len(op)} (عائمة {sum(r[5] for r in op):+.0f}) ماتنفذاتش={len(nf)} | نقاط مسدودة={sum(r[5] for r in closed):+.0f}")
+
+print(f"\nسكور بسلم الأهداف (5 أجزاء، ستوب للدخول من بعد TP1): مجموع = {sum(ladder):+.0f} نقطة لكل لوت 0.01 (متوسط الصفقة {np.mean(ladder):+.1f}) مقابل TP1 فقط")
