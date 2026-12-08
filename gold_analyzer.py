@@ -40,6 +40,10 @@ CRABEL_TP = float(os.getenv("CRABEL_TP", "0"))                  # TP بمضاع�
 ICT_HTF = os.getenv("ICT_HTF", "0") == "1"          # 1 = ما نداخلش ضد الاتجاه اليومي
 ICT_FRACS = [0.35, 0.5, 0.65, 0.8, 1.0]             # الأهداف = نسب من المسافة للطرف الآخر ديال الرينج
 SCALP_STOP_ATR = float(os.getenv("SCALP_STOP_ATR", "5.0"))   # الستوب = X ATR
+SCALP_STOP_MODE = os.getenv("SCALP_STOP_MODE", "atr")           # atr | struct (تحت أدنى/فوق أعلى آخر N شموع)
+SCALP_STRUCT_BARS = int(os.getenv("SCALP_STRUCT_BARS", "8"))
+SCALP_STRUCT_MIN = float(os.getenv("SCALP_STRUCT_MIN", "3"))
+SCALP_STRUCT_MAX = float(os.getenv("SCALP_STRUCT_MAX", "25"))
 SCALP_MAX_STOP = float(os.getenv("SCALP_MAX_STOP", "0"))     # سقف الستوب بالدولار (3 = 30 بيب). 0 = بلا سقف
 SCALP_TARGETS = [float(x) for x in os.getenv("SCALP_TARGETS", "0.25,0.5,0.65,0.8,1.0").split(",")]   # 5 أهداف بـ ATR
 # تواريخ/ساعات الأخبار القوية بتوقيت UTC (البوت ما كيدخلش ساعة قبل وساعة بعد)
@@ -639,7 +643,11 @@ def _evaluate(df, dd, macro=0.0, macro_notes=None, verbose=True, now=None):
     side = 1 if score > 0 else -1
     if STYLE == "scalp":
         risk = SCALP_STOP_ATR * a
-        if SCALP_MAX_STOP > 0:
+        if SCALP_STOP_MODE == "struct":
+            w = df.iloc[-SCALP_STRUCT_BARS:]
+            lvl = float(w["low"].min()) - 0.5 if side == 1 else float(w["high"].max()) + 0.5
+            risk = min(max(abs(price - lvl), SCALP_STRUCT_MIN), SCALP_STRUCT_MAX)
+        elif SCALP_MAX_STOP > 0:
             risk = min(risk, SCALP_MAX_STOP)
         sl = price - side * risk
         tg = [price + side * k * a for k in SCALP_TARGETS]

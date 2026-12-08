@@ -1,10 +1,14 @@
-import gold_analyzer as ga, pandas as pd
-for iv in ("15m", "1h", "1d"):
-    d = ga.get_data(iv, "59d")
-    print("T", iv, "rows", len(d), "fallback", ga.USING_FALLBACK, "last", d["time"].iloc[-1], "close", round(float(d["close"].iloc[-1]), 2), "atr", round(float(d["atr"].iloc[-1]), 2))
-print("T ticker", ga.okx_last_price())
-import io, contextlib
+import os
+os.environ.update({"ENTRY_TF": "15m", "MIN_SCORE": "3", "SIGNAL_STYLE": "scalp", "SCALP_STOP_ATR": "2.5", "SCALP_TARGETS": "0.75,1,1.5,2,2.5", "SCALP_STOP_MODE": "struct", "TRADE_HOURS_ET": "off"})
+import gold_analyzer as ga, io, contextlib
+print("T mode", ga.SCALP_STOP_MODE, ga.STYLE, ga.ENTRY_TF)
+n = 0
 buf = io.StringIO()
 with contextlib.redirect_stdout(buf):
-    res = ga.analyze_recent()
-print("T analyze", res[-1].get("decision"), res[-1].get("price"), "n", len(res))
+    rs = ga.analyze_recent(200)
+print("T bars", len(rs))
+for res in rs:
+    if res and res.get("decision") == "trade":
+        n += 1
+        print(f"T side={res['side']} entry={res['entry']:.1f} sl={res['sl']:.1f} risk={res['risk']:.1f} tp1={res['targets'][0]:.1f}")
+print("T done trades", n)
