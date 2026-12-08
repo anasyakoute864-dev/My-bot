@@ -657,6 +657,9 @@ def _evaluate(df, dd, macro=0.0, macro_notes=None, verbose=True, now=None):
             if SCALP_TP1_MIN > 0 and abs(tg[0] - price) < SCALP_TP1_MIN:   # الهدف الأول ما يكونش أصغر من السبريد
                 tg[0] = price + side * SCALP_TP1_MIN
             tg = sorted(tg) if side == 1 else sorted(tg, reverse=True)
+            for i_ in range(1, len(tg)):          # أهداف مختلفة (فرق 0.5$ على الأقل)
+                if abs(tg[i_] - tg[i_ - 1]) < 0.5:
+                    tg[i_] = tg[i_ - 1] + side * 0.5
         else:
             tg = [price + side * k * a for k in SCALP_TARGETS]
         out(f"✅ [scalp] {'BUY' if side==1 else 'SELL'} @ {price:.2f}  Stop {sl:.2f}  Targets {[round(t,2) for t in tg]}")
