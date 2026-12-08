@@ -113,7 +113,7 @@ for k, v in sorted(by.items()):
 print(f"\nسكور بسلم الأهداف (5 أجزاء، ستوب للدخول من بعد TP1): مجموع = {sum(ladder):+.0f} نقطة لكل لوت 0.01 (متوسط الصفقة {np.mean(ladder):+.1f}) مقابل TP1 فقط")
 
 print("\n=== السكور بستوب ثابت مختلف (الهدف الأول / سلم الأهداف) ===")
-for cap in (10, 15, 20, 25, 30, 0):
+for cap in (2, 3, 5, 10, 0):
     w1 = l1 = 0; p1 = 0.0; lad = 0.0
     for s in sig:
         if s["kind"] != "score": continue
