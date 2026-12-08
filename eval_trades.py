@@ -148,3 +148,38 @@ for tpd in (6, 8, 12, 15):
             else: o += 1; tot += pts
         n = w + l + o
         print(f"TP={tpd}$ ({tpd*10}بيب) stop={'الأصلي' if cap==0 else str(cap)+'$'}: ربح={w} خسارة={l} مفتوحة={o} ({100*w/n:.0f}%) مجموع={tot:+.0f}$ لوت0.01 = {tot*13:+.0f}$ لوت0.13 | أسوأ={worst:.0f}")
+
+print("\n=== ستوب ببنية السوق (آخر قاع/قمة 15د) مقابل الستوب العادي ===")
+g15 = D["gold"].resample("15min").agg({"open": "first", "high": "max", "low": "min", "close": "last"}).dropna()
+def struct_stop(t0, side, price, mode):
+    h = g15[g15.index + pd.Timedelta(minutes=15) <= t0]
+    if mode.startswith("last"):
+        n = int(mode[4:]); w = h.iloc[-n:]
+        lvl = w.low.min() - 0.5 if side == 1 else w.high.max() + 0.5
+    else:   # fractal pivot (2 يسار + 2 يمين) فآخر 40 شمعة، الأقرب للسعر
+        x = h.iloc[-40:]; cands = []
+        for i in range(2, len(x) - 2):
+            if side == 1 and x.low.iloc[i] < min(x.low.iloc[i-2:i].min(), x.low.iloc[i+1:i+3].min()) and x.low.iloc[i] < price: cands.append(x.low.iloc[i] - 0.5)
+            if side == -1 and x.high.iloc[i] > max(x.high.iloc[i-2:i].max(), x.high.iloc[i+1:i+3].max()) and x.high.iloc[i] > price: cands.append(x.high.iloc[i] + 0.5)
+        if not cands: return None
+        lvl = max(cands) if side == 1 else min(cands)
+    return lvl
+for mode in ("last4", "last8", "last16", "pivot"):
+    for tpd in (6, 8, 12):
+        w = l = o = 0; tot = 0.0; risks = []
+        for s in sig:
+            if s["kind"] != "score": continue
+            d = D["gold"]; ts = et(s["send_utc"]); t0 = ts.floor("5min"); A = anchor(d, t0)
+            side, E = s["side"], s["entry"]
+            lvl = struct_stop(t0, side, A, mode)
+            if lvl is None: continue
+            risk = abs(A - lvl)
+            risk = min(max(risk, 3.0), 25.0)
+            slp = E - side * risk
+            risks.append(risk)
+            st, pts, _ = sim(d, t0, side, A, E, slp, tp=E + side * tpd)
+            if st == "TP": w += 1; tot += pts
+            elif st == "SL": l += 1; tot += pts
+            else: o += 1; tot += pts
+        n = w + l + o
+        if n: print(f"{mode:7} TP={tpd}$: n={n} ربح={w} خسارة={l} ({100*w/n:.0f}%) مجموع={tot:+.0f}$ (0.13: {tot*13:+.0f}$) | الستوب متوسط={np.mean(risks):.1f}$ min={min(risks):.1f} max={max(risks):.1f}")
