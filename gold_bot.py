@@ -140,6 +140,7 @@ MAX_SIGNALS_DAY = int(os.getenv("MAX_SIGNALS_DAY", "0"))   # 0 = مطفي. أق�
 DAILY_SUMMARY = os.getenv("DAILY_SUMMARY", "0") == "1"      # ملخص يومي فتليغرام (من 17:00 نيويورك)
 SWING = os.getenv("SWING", "0") == "1"                      # Claude Swing: سوينغ 1 ساعة (Donchian 20/10 شراء فقط)
 SMC = os.getenv("SMC", "0") == "1"                          # SMC تجريبي: تغير الاتجاه + FVG (15 دقيقة)
+BTC_VOL = os.getenv("BTC_VOL", "0") == "1"                # بيتكوين سكالب بالفوليم 5د (تجريبي)
 O45_GOLD = os.getenv("O45_GOLD", "0") == "1"               # الذهب: 9:45 فوق/تحت الافتتاح، إغلاق 16:00، ستوب 40
 O45_NQ = os.getenv("O45_NQ", "0") == "1"                   # ناسداك: 9:45 فوق/تحت الافتتاح، إغلاق 16:00 (تجريبي)
 SWING_KEYS = os.getenv("SWING_KEYS", "sw,sw2").split(",")   # sw = هدف 1R، sw2 = هدف 0.5R
@@ -247,6 +248,17 @@ def o45g_message(x, off):
             f"الخروج: ⏰ 16:00 نيويورك (غنذكرك)\n"
             f"ℹ️ الباكتيست (59 يوم، 49 صفقة): نسبة ربح 49%، المجموع +160 نقطة، عينة صغيرة.\n"
             f"🕒 {pd.Timestamp(x['t']).strftime('%H:%M')} (نيويورك)")
+
+
+def btc_message(x):
+    buy = x["side"] == 1
+    return (f"🧪 BTC سكالب فوليم 5د (تجريبي)\n"
+            f"{'شراء' if buy else 'بيع'} BTC {'⬆️' if buy else '⬇️'} @ {x['entry']:.0f}\n"
+            f"السبب: كسر بفوليم {x['rvol']:.1f}× المتوسط، فجهة VWAP\n"
+            f"وقف الخسارة: 🔴 {x['sl']:.0f} ({abs(x['entry'] - x['sl']):.0f}$)\n"
+            f"الهدف: 🎯 {x['tp']:.0f} ({abs(x['tp'] - x['entry']):.0f}$)\n"
+            f"⚠️ الباكتيست ما لقى ربح مؤكد (A تقريباً صفر). ديمو ولوت صغير بزاف.\n"
+            f"🕒 {pd.Timestamp(x['t']).tz_convert('America/New_York').strftime('%H:%M')} (نيويورك)")
 
 
 def day_trades(tracked, day):
@@ -545,6 +557,26 @@ def main():
         except Exception as e:
             print("o45 gold failed:", type(e).__name__, e)
 
+    btc = list(state.get("btc") or [])
+    if BTC_VOL:
+        try:
+            import btc_live
+            df_b = btc_live.load()
+            now_b = pd.Timestamp.now(tz="UTC")
+            for pos in btc:
+                if pos.get("done"): continue
+                kind, pts = btc_live.evaluate(df_b, pos)
+                if kind:
+                    send(f"🧪 BTC فوليم: {'🎯 الهدف ضرب' if kind == 'tp' else '🔴 الستوب ضرب'} ({pos['entry']:.0f} ← {pts:+.0f}$ لكل 1 BTC)")
+                    pos["done"] = True
+            x = btc_live.detect(df_b, now_b)
+            if x and not any(p.get("key") == x["key"] for p in btc) and not any(not p.get("done") for p in btc):
+                send(btc_message(x))
+                btc.append({"key": x["key"], "t": str(x["t"]), "side": x["side"], "entry": x["entry"], "sl": x["sl"], "tp": x["tp"], "done": False})
+            btc = btc[-20:]
+        except Exception as e:
+            print("btc failed:", type(e).__name__, e)
+
     crk = list(state.get("crk") or [])
     if CRT_NQ:
         try:
@@ -586,7 +618,7 @@ def main():
 
     # نحفظو الحالة بعد الإرسال، باش إيلا فشل تيليغرام نعاودو نرسلو فالمرة الجاية
     with open(STATE, "w") as f:
-        json.dump({"tr": (tr if result else (state.get("tr") or []))[-30:], "sk": sk[-20:], "cr": cr_sent if cr_sent is not None else state.get("cr"), "ds": ds, "sw": sw, "sw2": sw2, "fb": fb, "smk": smk[-20:], "cdk": cdk[-20:], "crk": crk[-20:], "o45": o45, "o45g": o45g}, f)
+        json.dump({"tr": (tr if result else (state.get("tr") or []))[-30:], "sk": sk[-20:], "cr": cr_sent if cr_sent is not None else state.get("cr"), "ds": ds, "sw": sw, "sw2": sw2, "fb": fb, "smk": smk[-20:], "cdk": cdk[-20:], "crk": crk[-20:], "o45": o45, "o45g": o45g, "btc": btc}, f)
 
 
 if __name__ == "__main__":
