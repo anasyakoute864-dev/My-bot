@@ -5,6 +5,7 @@ MODE = os.getenv("BTC_MODE", "A")
 RVOL = float(os.getenv("BTC_RVOL", "1.5")); SL_ATR = float(os.getenv("BTC_SL", "1.0")); TP_ATR = float(os.getenv("BTC_TP", "1.5"))
 BREAK_N = 10; BODY_MIN = 0.5; BAND_SD = 2.0
 MIN_ATR_PCT = 0.03; BAR_MIN = 5
+BR_MIN = float(os.getenv("BTC_DELTA", "0.52"))   # فوليم الشراء/البيع: شراء خاصو ≥ هاد النسبة من الفوليم، بيع ≤ 1-هاد النسبة (0 = مطفي)
 
 
 def load(n=300):
@@ -13,7 +14,16 @@ def load(n=300):
     df = pd.DataFrame(rows, columns=["ts", "open", "high", "low", "close", "volume", "vc", "vq", "cf"])
     df = df[df.cf == "1"][["ts", "open", "high", "low", "close", "volume"]].astype(float)   # شموع مسدودة فقط
     df.index = pd.to_datetime(df.ts, unit="ms", utc=True)
-    return df.drop(columns="ts").sort_index()
+    df = df.drop(columns="ts").sort_index()
+    df["br"] = np.nan
+    try:   # فوليم الشراء/البيع الحقيقي (taker buy/sell) من OKX، كيبان غير آخر ~48 ساعة
+        t = requests.get("https://www.okx.com/api/v5/rubik/stat/taker-volume", params={"ccy": "BTC", "instType": "SPOT", "period": "5m", "limit": 500}, timeout=20).json().get("data") or []
+        tv = pd.DataFrame(t, columns=["ts", "sell", "buy"]).astype(float)
+        tv.index = pd.to_datetime(tv.ts, unit="ms", utc=True)
+        df["br"] = (tv.buy / (tv.buy + tv.sell)).reindex(df.index)
+    except Exception as e:
+        print("taker volume failed:", type(e).__name__, e)
+    return df
 
 
 def prep(d):
@@ -37,8 +47,9 @@ def side_of(d, i):
         return 0
     if MODE == "A":
         if r.body >= BODY_MIN:
-            if r.close > r.open and r.close > r.hh and r.close > r.vwap: return 1
-            if r.close < r.open and r.close < r.ll and r.close < r.vwap: return -1
+            br_ok = lambda sd: BR_MIN <= 0 or np.isnan(r.br) or (r.br >= BR_MIN if sd == 1 else r.br <= 1 - BR_MIN)
+            if r.close > r.open and r.close > r.hh and r.close > r.vwap and br_ok(1): return 1
+            if r.close < r.open and r.close < r.ll and r.close < r.vwap and br_ok(-1): return -1
     elif MODE == "B":
         p = d.iloc[i - 1]
         if r.close > r.vwap and r.close > r.ema and p.low <= p.vwap + 0.2 * p.atr and r.close > r.open: return 1
@@ -49,16 +60,24 @@ def side_of(d, i):
     return 0
 
 
-def detect(df, now, stale_min=12):
-    """إشارة على آخر شمعة مسدودة إلا كانت جديدة (<= stale_min دقيقة من إغلاقها)"""
+def _sig(d, i):
+    s_ = side_of(d, i)
+    if not s_: return None
+    r = d.iloc[i]; e = float(r.close); a = float(r.atr); t = d.index[i]
+    return {"key": f"btc{MODE}{int(t.timestamp())}", "t": t, "side": s_, "entry": e, "sl": e - s_ * SL_ATR * a, "tp": e + s_ * TP_ATR * a,
+            "rvol": float(r.rvol), "atr": a, "br": None if np.isnan(r.br) else float(r.br)}
+
+
+def detect_all(df, now, window_min=50):
+    """كل الإشارات فآخر window_min دقيقة (مرتبة من الأقدم)، ماشي غير آخر شمعة"""
     d = prep(df)
-    if len(d) < 60: return None
-    t = d.index[-1]
-    if (now - t).total_seconds() / 60 - BAR_MIN > stale_min: return None
-    s = side_of(d, len(d) - 1)
-    if not s: return None
-    r = d.iloc[-1]; e = float(r.close); a = float(r.atr)
-    return {"key": f"btc{MODE}{int(t.timestamp())}", "t": t, "side": s, "entry": e, "sl": e - s * SL_ATR * a, "tp": e + s * TP_ATR * a, "rvol": float(r.rvol), "atr": a}
+    out = []
+    if len(d) < 60: return out
+    for i in range(len(d)):
+        if (now - d.index[i]).total_seconds() / 60 - BAR_MIN > window_min: continue
+        x = _sig(d, i)
+        if x: out.append(x)
+    return out
 
 
 def evaluate(df, pos):
@@ -66,7 +85,12 @@ def evaluate(df, pos):
     d = df[df.index > pd.Timestamp(pos["t"])]
     for t, r in d.iterrows():
         if (pos["side"] == 1 and r.low <= pos["sl"]) or (pos["side"] == -1 and r.high >= pos["sl"]):
-            return "sl", (pos["sl"] - pos["entry"]) * pos["side"]
+            return "sl", (pos["sl"] - pos["entry"]) * pos["side"], t
         if (pos["side"] == 1 and r.high >= pos["tp"]) or (pos["side"] == -1 and r.low <= pos["tp"]):
-            return "tp", (pos["tp"] - pos["entry"]) * pos["side"]
-    return None, 0.0
+            return "tp", (pos["tp"] - pos["entry"]) * pos["side"], t
+    return None, 0.0, None
+
+
+def detect(df, now, stale_min=12):
+    xs = detect_all(df, now, stale_min)
+    return xs[-1] if xs else None

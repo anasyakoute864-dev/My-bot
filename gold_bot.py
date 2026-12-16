@@ -250,15 +250,20 @@ def o45g_message(x, off):
             f"🕒 {pd.Timestamp(x['t']).strftime('%H:%M')} (نيويورك)")
 
 
-def btc_message(x):
+def btc_message(x, late_min=0, now_px=None, result=None):
     buy = x["side"] == 1
-    return (f"🧪 BTC سكالب فوليم 5د (تجريبي)\n"
+    ny = lambda t: pd.Timestamp(t).tz_convert("America/New_York").strftime("%H:%M")
+    delta = f"\nفوليم الشراء/البيع: {x['br'] * 100:.0f}% شراء / {100 - x['br'] * 100:.0f}% بيع" if x.get("br") is not None else ""
+    head = "🧪 BTC سكالب فوليم 5د (تجريبي)" + (" ⏪ إشارة فاتت" if result else "")
+    late = f"\n⏱ الإشارة ديال {ny(x['t'])}، وصلات متأخرة {late_min:.0f} دقيقة. السعر دابا {now_px:.0f}" if late_min > 7 and now_px else ""
+    res = f"\nالنتيجة: {'🎯 الهدف ضرب' if result[0] == 'tp' else '🔴 الستوب ضرب'} ({result[1]:+.0f}$ لكل 1 BTC)" if result else ""
+    return (f"{head}\n"
             f"{'شراء' if buy else 'بيع'} BTC {'⬆️' if buy else '⬇️'} @ {x['entry']:.0f}\n"
-            f"السبب: كسر بفوليم {x['rvol']:.1f}× المتوسط، فجهة VWAP\n"
+            f"السبب: كسر بفوليم {x['rvol']:.1f}× المتوسط، فجهة VWAP{delta}\n"
             f"وقف الخسارة: 🔴 {x['sl']:.0f} ({abs(x['entry'] - x['sl']):.0f}$)\n"
-            f"الهدف: 🎯 {x['tp']:.0f} ({abs(x['tp'] - x['entry']):.0f}$)\n"
-            f"⚠️ الباكتيست ما لقى ربح مؤكد (A تقريباً صفر). ديمو ولوت صغير بزاف.\n"
-            f"🕒 {pd.Timestamp(x['t']).tz_convert('America/New_York').strftime('%H:%M')} (نيويورك)")
+            f"الهدف: 🎯 {x['tp']:.0f} ({abs(x['tp'] - x['entry']):.0f}$){late}{res}\n"
+            f"⚠️ الباكتيست ما لقى ربح مؤكد. ديمو ولوت صغير بزاف.\n"
+            f"🕒 {ny(x['t'])} (نيويورك)")
 
 
 def day_trades(tracked, day):
@@ -373,18 +378,29 @@ def btc_step(state):
     try:
         import btc_live
         df_b = btc_live.load()
-        now_b = pd.Timestamp.now(tz="UTC")
+        now_b = pd.Timestamp.now(tz="UTC"); px = float(df_b.close.iloc[-1])
         for pos in btc:
             if pos.get("done"): continue
-            kind, pts = btc_live.evaluate(df_b, pos)
+            kind, pts, rt = btc_live.evaluate(df_b, pos)
             if kind:
                 send(f"🧪 BTC فوليم: {'🎯 الهدف ضرب' if kind == 'tp' else '🔴 الستوب ضرب'} ({pos['entry']:.0f} ← {pts:+.0f}$ لكل 1 BTC)")
-                pos["done"] = True
-        x = btc_live.detect(df_b, now_b)
-        if x and not any(p.get("key") == x["key"] for p in btc) and not any(not p.get("done") for p in btc):
-            send(btc_message(x))
-            btc.append({"key": x["key"], "t": str(x["t"]), "side": x["side"], "entry": x["entry"], "sl": x["sl"], "tp": x["tp"], "done": False})
-        btc = btc[-20:]
+                pos["done"] = True; pos["rt"] = str(rt)
+        for x in btc_live.detect_all(df_b, now_b):
+            if any(p.get("key") == x["key"] for p in btc): continue
+            tx = pd.Timestamp(x["t"])
+            busy = any((not p.get("done") and pd.Timestamp(p["t"]) < tx) or
+                       (p.get("rt") and pd.Timestamp(p["t"]) < tx <= pd.Timestamp(p["rt"]) + pd.Timedelta(minutes=15)) for p in btc)
+            if busy: continue          # صفقة وحدة فالوقت + راحة 3 شموع
+            late = (now_b - tx).total_seconds() / 60 - 5
+            rec = {"key": x["key"], "t": str(x["t"]), "side": x["side"], "entry": x["entry"], "sl": x["sl"], "tp": x["tp"], "done": False}
+            kind, pts, rt = btc_live.evaluate(df_b, rec)
+            if kind:
+                send(btc_message(x, late, px, (kind, pts)))
+                rec["done"] = True; rec["rt"] = str(rt)
+            else:
+                send(btc_message(x, late, px))
+            btc.append(rec)
+        btc = btc[-40:]
     except Exception as e:
         print("btc failed:", type(e).__name__, e)
     return btc
