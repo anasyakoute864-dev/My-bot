@@ -4,6 +4,7 @@ on:
   schedule:
     # 24 ساعة على 24 (الاثنين-الجمعة)، كل 15 دقيقة. الـ repo public = دقايق Actions غير محدودة
     - cron: "3,18,33,48 * * * 1-5"
+    - cron: "3,33 * * * 0,6"   # السبت والأحد: غير BTC (الذهب سالي)
   workflow_dispatch:
     inputs:
       test_signal:
@@ -102,8 +103,8 @@ jobs:
           SELF_CHAIN: "1"
         run: |
           [ "$SELF_CHAIN" = "1" ] || exit 0
-          dow=$(date -u +%u); hr=$(date -u +%-H)
-          if [ "$dow" -le 5 ] && ! { [ "$dow" -eq 5 ] && [ "$hr" -ge 22 ]; }; then
+          # السلسلة كتخدم 24/7 (السبت والأحد غير BTC، البوت كيتحكم فيها)
+          if true; then
             gh api -X POST repos/${{ github.repository }}/actions/workflows/gold-bot-15m.yml/dispatches -f ref=main || true
           fi
 

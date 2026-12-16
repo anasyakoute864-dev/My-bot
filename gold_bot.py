@@ -366,6 +366,30 @@ def build_message(r, new_signal=False):
     return "\n".join(lines)
 
 
+def btc_step(state):
+    btc = list(state.get("btc") or [])
+    if not BTC_VOL:
+        return btc
+    try:
+        import btc_live
+        df_b = btc_live.load()
+        now_b = pd.Timestamp.now(tz="UTC")
+        for pos in btc:
+            if pos.get("done"): continue
+            kind, pts = btc_live.evaluate(df_b, pos)
+            if kind:
+                send(f"🧪 BTC فوليم: {'🎯 الهدف ضرب' if kind == 'tp' else '🔴 الستوب ضرب'} ({pos['entry']:.0f} ← {pts:+.0f}$ لكل 1 BTC)")
+                pos["done"] = True
+        x = btc_live.detect(df_b, now_b)
+        if x and not any(p.get("key") == x["key"] for p in btc) and not any(not p.get("done") for p in btc):
+            send(btc_message(x))
+            btc.append({"key": x["key"], "t": str(x["t"]), "side": x["side"], "entry": x["entry"], "sl": x["sl"], "tp": x["tp"], "done": False})
+        btc = btc[-20:]
+    except Exception as e:
+        print("btc failed:", type(e).__name__, e)
+    return btc
+
+
 def main():
     if not TOKEN or not CHAT_ID:
         sys.exit("TOKEN / CHAT_ID ناقصين")
@@ -391,6 +415,14 @@ def main():
             {"side": 1, "entry": 4140.0, "sl": 4128.0, "tp": 4165.0, "zone": (4134.0, 4140.0), "t": t_}, 0.0))
         send("🧪 رسالة تجريبية (وهمية) - Claude Daily\n\n" + cdaily_message(
             {"sig": "A", "side": -1, "entry": 4140.0, "sl": 4151.0, "tp": 4123.5, "exit": 11, "t": t_}, 0.0))
+        return
+    if BTC_VOL and not ga.market_expected_open():
+        # عطلة الذهب (الجمعة 17:00 ← الأحد 18:00 نيويورك): غير BTC (24/7)، بلا تحليل الذهب
+        st = load_state()
+        st["btc"] = btc_step(st)
+        with open(STATE, "w") as f:
+            json.dump(st, f)
+        print("weekend: BTC only")
         return
     buf = io.StringIO()
     try:
@@ -557,25 +589,7 @@ def main():
         except Exception as e:
             print("o45 gold failed:", type(e).__name__, e)
 
-    btc = list(state.get("btc") or [])
-    if BTC_VOL:
-        try:
-            import btc_live
-            df_b = btc_live.load()
-            now_b = pd.Timestamp.now(tz="UTC")
-            for pos in btc:
-                if pos.get("done"): continue
-                kind, pts = btc_live.evaluate(df_b, pos)
-                if kind:
-                    send(f"🧪 BTC فوليم: {'🎯 الهدف ضرب' if kind == 'tp' else '🔴 الستوب ضرب'} ({pos['entry']:.0f} ← {pts:+.0f}$ لكل 1 BTC)")
-                    pos["done"] = True
-            x = btc_live.detect(df_b, now_b)
-            if x and not any(p.get("key") == x["key"] for p in btc) and not any(not p.get("done") for p in btc):
-                send(btc_message(x))
-                btc.append({"key": x["key"], "t": str(x["t"]), "side": x["side"], "entry": x["entry"], "sl": x["sl"], "tp": x["tp"], "done": False})
-            btc = btc[-20:]
-        except Exception as e:
-            print("btc failed:", type(e).__name__, e)
+    btc = btc_step(state)
 
     crk = list(state.get("crk") or [])
     if CRT_NQ:
