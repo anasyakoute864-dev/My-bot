@@ -141,6 +141,8 @@ DAILY_SUMMARY = os.getenv("DAILY_SUMMARY", "0") == "1"      # ملخص يومي 
 SWING = os.getenv("SWING", "0") == "1"                      # Claude Swing: سوينغ 1 ساعة (Donchian 20/10 شراء فقط)
 SMC = os.getenv("SMC", "0") == "1"                          # SMC تجريبي: تغير الاتجاه + FVG (15 دقيقة)
 BTC_VOL = os.getenv("BTC_VOL", "0") == "1"                # بيتكوين سكالب بالفوليم 5د (تجريبي)
+RR_ = float(os.getenv("ANS_RR", "2.0"))
+ANS_ON = os.getenv("ANS", "0") == "1"                      # ANS: BOS + FVG + Order Block (ذهب + BTC، 5د، تجريبي)
 O45_GOLD = os.getenv("O45_GOLD", "0") == "1"               # الذهب: 9:45 فوق/تحت الافتتاح، إغلاق 16:00، ستوب 40
 O45_NQ = os.getenv("O45_NQ", "0") == "1"                   # ناسداك: 9:45 فوق/تحت الافتتاح، إغلاق 16:00 (تجريبي)
 SWING_KEYS = os.getenv("SWING_KEYS", "sw,sw2").split(",")   # sw = هدف 1R، sw2 = هدف 0.5R
@@ -371,6 +373,65 @@ def build_message(r, new_signal=False):
     return "\n".join(lines)
 
 
+def ans_message(x, name, st, px):
+    buy = x["side"] == 1
+    ny = lambda t: pd.Timestamp(t).tz_convert("America/New_York").strftime("%H:%M")
+    stat = {"pending": "", "open": "\n✅ الأمر تنفذ ديجا وباقي مفتوح", "tp": "\n🎯 فاتت: الهدف ضرب", "sl": "\n🔴 فاتت: الستوب ضرب"}[st]
+    bt = "الذهب: 67 صفقة، 43% ربح، +92$" if name == "الذهب" else "BTC: 91 صفقة، 38% ربح، +1,831$/BTC"
+    return (f"🧪 ANS (BOS + FVG + Order Block) - {name}\n"
+            f"{'Buy Limit ⬆️' if buy else 'Sell Limit ⬇️'} @ {x['entry']:.2f}\n"
+            f"السبب: كسر هيكل {'صاعد' if buy else 'نازل'} بشمعة قوية + FVG + OB ({x['ob'][0]:.2f}-{x['ob'][1]:.2f})\n"
+            f"وقف الخسارة: 🔴 {x['sl']:.2f} ({x['risk']:.2f}$)\n"
+            f"الهدف: 🎯 {x['tp']:.2f} (RR 2)\n"
+            f"الأمر صالح ساعتين، ويتلغى إلا لمس السعر الستوب قبل التنفيذ. السعر دابا {px:.2f}{stat}\n"
+            f"ℹ️ باكتيست 59 يوم ({bt}) عينة صغيرة. ديمو ولوت صغير.\n"
+            f"🕒 {ny(x['t'])} (نيويورك)")
+
+
+def ans_step(state, gold_open):
+    ans = list(state.get("ans") or [])
+    if not ANS_ON:
+        return ans
+    try:
+        import ans_live
+        now_a = pd.Timestamp.now(tz="UTC")
+        for inst, name, on in (("XAUT-USDT", "الذهب", gold_open), ("BTC-USDT", "BTC", True)):
+            if not on: continue
+            try:
+                df_a = ans_live.load(inst); px = float(df_a.close.iloc[-1])
+                for pos in [p for p in ans if p["inst"] == inst and not p.get("done")]:
+                    st, t_ = ans_live.evaluate(df_a, pos)
+                    if st == "open" and not pos.get("filled"):
+                        send(f"🧪 ANS {name}: ✅ الأمر تنفذ @ {pos['entry']:.2f}"); pos["filled"] = True
+                    elif st in ("tp", "sl"):
+                        if not pos.get("filled"): send(f"🧪 ANS {name}: ✅ الأمر تنفذ @ {pos['entry']:.2f}")
+                        pts = RR_ * pos["risk"] if st == "tp" else -pos["risk"]
+                        send(f"🧪 ANS {name}: {'🎯 الهدف ضرب' if st == 'tp' else '🔴 الستوب ضرب'} ({pos['entry']:.2f} ← {pts:+.2f}$)"); pos["done"] = True
+                    elif st == "cancel":
+                        send(f"🧪 ANS {name}: ❌ الأمر تلغى ({pos['entry']:.2f}) السعر لمس الستوب ولا فات الوقت"); pos["done"] = True
+                for x in ans_live.signals(df_a, now_a):
+                    if any(p["key"] == x["key"] and p["inst"] == inst for p in ans): continue
+                    if any(p["inst"] == inst and not p.get("done") for p in ans): continue    # أمر/صفقة وحدة فالوقت
+                    rec = dict(x, inst=inst, done=False, filled=False)
+                    st, _t = ans_live.evaluate(df_a, rec)
+                    if st == "cancel":
+                        rec["done"] = True
+                    else:
+                        send(ans_message(x, name, st, px))
+                        if st in ("tp", "sl"):
+                            rec["done"] = True; rec["filled"] = True
+                            send(f"🧪 ANS {name}: {'🎯 الهدف ضرب' if st == 'tp' else '🔴 الستوب ضرب'} ({x['entry']:.2f} ← {(RR_ * x['risk'] if st == 'tp' else -x['risk']):+.2f}$)")
+                        elif st == "open":
+                            rec["filled"] = True
+                    ans.append(rec)
+            except Exception as e:
+                print("ans failed:", inst, type(e).__name__, e)
+        ans = ans[-60:]
+    except Exception as e:
+        print("ans failed:", type(e).__name__, e)
+    return ans
+
+
 def btc_step(state):
     btc = list(state.get("btc") or [])
     if not BTC_VOL:
@@ -436,6 +497,7 @@ def main():
         # عطلة الذهب (الجمعة 17:00 ← الأحد 18:00 نيويورك): غير BTC (24/7)، بلا تحليل الذهب
         st = load_state()
         st["btc"] = btc_step(st)
+        st["ans"] = ans_step(st, False)
         with open(STATE, "w") as f:
             json.dump(st, f)
         print("weekend: BTC only")
@@ -606,6 +668,7 @@ def main():
             print("o45 gold failed:", type(e).__name__, e)
 
     btc = btc_step(state)
+    ans = ans_step(state, True)
 
     crk = list(state.get("crk") or [])
     if CRT_NQ:
@@ -648,7 +711,7 @@ def main():
 
     # نحفظو الحالة بعد الإرسال، باش إيلا فشل تيليغرام نعاودو نرسلو فالمرة الجاية
     with open(STATE, "w") as f:
-        json.dump({"tr": (tr if result else (state.get("tr") or []))[-30:], "sk": sk[-20:], "cr": cr_sent if cr_sent is not None else state.get("cr"), "ds": ds, "sw": sw, "sw2": sw2, "fb": fb, "smk": smk[-20:], "cdk": cdk[-20:], "crk": crk[-20:], "o45": o45, "o45g": o45g, "btc": btc}, f)
+        json.dump({"tr": (tr if result else (state.get("tr") or []))[-30:], "sk": sk[-20:], "cr": cr_sent if cr_sent is not None else state.get("cr"), "ds": ds, "sw": sw, "sw2": sw2, "fb": fb, "smk": smk[-20:], "cdk": cdk[-20:], "crk": crk[-20:], "o45": o45, "o45g": o45g, "btc": btc, "ans": ans}, f)
 
 
 if __name__ == "__main__":
