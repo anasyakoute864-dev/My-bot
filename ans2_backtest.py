@@ -8,7 +8,7 @@ sets = (("GC=F 5m", "GC=F", "5m", "59d", lambda e: 0.5), ("GC=F 15m", "GC=F", "1
         ("BTC 5m", "BTC-USD", "5m", "59d", lambda e: e * 0.0002), ("BTC 15m", "BTC-USD", "15m", "59d", lambda e: e * 0.0002))
 for name, sym, iv, per, cost in sets:
     d = load(sym, iv, per); print(name, "rows", len(d))
-    for lb, mrr, rb in itertools.product((30, 60), (1.0, 1.5, 2.0), (0.4, 0.6)):
+    for lb, mrr, rb in itertools.product((40, 80), (0.5, 0.8, 1.0, 1.5), (0.4, 0.6)):
         sg = find(d, lookback=lb, min_rr=mrr, react_body=rb); t = simulate(d, sg, cost)
         if len(t) < 6: print(f"{name} lb={lb} minRR={mrr} body={rb}: n={len(t)}"); continue
         h2 = len(t) // 2

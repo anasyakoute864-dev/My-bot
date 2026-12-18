@@ -2,7 +2,14 @@
 import numpy as np, pandas as pd
 K = 3
 
-def find(d, lookback=40, min_rr=1.2, react_body=0.5, disp=0.8, sweep_ttl=30, retr_ttl=24, body_min=0.5):
+def nearest(piv, i, px, side, lookback):
+    """أقرب قمة فوق السعر (شراء) ولا أقرب قاع تحتو (بيع) من البيفوتات المؤكدة فآخر lookback شمعة"""
+    c_ = [p for (j, p) in piv if i - j <= lookback and ((side == 1 and p > px) or (side == -1 and p < px))]
+    if not c_: return None
+    return min(c_) if side == 1 else max(c_)
+
+
+def find(d, lookback=60, tp_mode="near", min_rr=1.2, react_body=0.5, disp=0.8, sweep_ttl=30, retr_ttl=24, body_min=0.5):
     """كيرجع قايمة ديال الإشارات (الدخول عند إغلاق شمعة الارتداد). كل إشارة: i (بار الإشارة), side, entry, sl, tp"""
     h, l, c, o = (d[x].values for x in ("high", "low", "close", "open")); n = len(d)
     pc = np.r_[c[0], c[:-1]]; atr = pd.Series(np.maximum.reduce([h - l, abs(h - pc), abs(l - pc)])).rolling(14).mean().values
@@ -40,13 +47,13 @@ def find(d, lookback=40, min_rr=1.2, react_body=0.5, disp=0.8, sweep_ttl=30, ret
                 mid = (s["zlo"] + s["zhi"]) / 2
                 if i == s["i1"]: continue
                 if side == 1 and l[i] <= s["zhi"] and c[i] > o[i] and c[i] > mid and rng > 0 and (c[i] - o[i]) / rng >= react_body:
-                    sl_ = s["ext"] - 0.1 * atr[i]; tp = s["rng_hi"]; risk = c[i] - sl_
-                    if risk > 0 and tp > c[i] and (tp - c[i]) / risk >= min_rr and risk <= 4 * atr[i]:
+                    sl_ = s["ext"] - 0.1 * atr[i]; tp = nearest(shs, i, c[i], 1, lookback) if tp_mode == "near" else s["rng_hi"]; risk = c[i] - sl_
+                    if risk > 0 and tp is not None and tp > c[i] and (tp - c[i]) / risk >= min_rr and risk <= 4 * atr[i]:
                         out.append({"i": i, "side": 1, "entry": c[i], "sl": sl_, "tp": tp, "risk": risk, "zone": (s["zlo"], s["zhi"]), "sweep": s["ext"]})
                     st[side] = None
                 elif side == -1 and h[i] >= s["zlo"] and c[i] < o[i] and c[i] < mid and rng > 0 and (o[i] - c[i]) / rng >= react_body:
-                    sl_ = s["ext"] + 0.1 * atr[i]; tp = s["rng_lo"]; risk = sl_ - c[i]
-                    if risk > 0 and tp < c[i] and (c[i] - tp) / risk >= min_rr and risk <= 4 * atr[i]:
+                    sl_ = s["ext"] + 0.1 * atr[i]; tp = nearest(sls, i, c[i], -1, lookback) if tp_mode == "near" else s["rng_lo"]; risk = sl_ - c[i]
+                    if risk > 0 and tp is not None and tp < c[i] and (c[i] - tp) / risk >= min_rr and risk <= 4 * atr[i]:
                         out.append({"i": i, "side": -1, "entry": c[i], "sl": sl_, "tp": tp, "risk": risk, "zone": (s["zlo"], s["zhi"]), "sweep": s["ext"]})
                     st[side] = None
     return out
