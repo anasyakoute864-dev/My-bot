@@ -60,3 +60,23 @@ def evaluate(df, pos):
         if (s == 1 and r.low <= pos["sl"]) or (s == -1 and r.high >= pos["sl"]): return "sl", t
         if (s == 1 and r.high >= pos["tp"]) or (s == -1 and r.low <= pos["tp"]): return "tp", t
     return ("open", filled) if filled is not None else ("pending", None)
+
+
+# ===== ANS 2: سحب سيولة + MSS + FVG + ارتداد، هدف أقرب قمة/قاع =====
+def signals2(df, now, window_min=50):
+    import ans2_core
+    d = df.reset_index(drop=True); out = []
+    for x in ans2_core.find(d, lookback=40, tp_mode="near", min_rr=0.5, react_body=0.4):
+        t = df.index[x["i"]]
+        if (now - t).total_seconds() / 60 - BAR_MIN > window_min: continue
+        out.append({"key": f"ans2{int(t.timestamp())}", "t": str(t), "side": x["side"], "entry": float(x["entry"]), "sl": float(x["sl"]),
+                    "tp": float(x["tp"]), "risk": float(x["risk"]), "zone": (float(x["zone"][0]), float(x["zone"][1])), "sweep": float(x["sweep"])})
+    return out
+
+
+def evaluate2(df, pos):
+    """دخول فوري (سوق) عند إغلاق الشمعة. ('open'|'tp'|'sl', وقت). الستوب أولاً فنفس الشمعة"""
+    for t, r in df[df.index > pd.Timestamp(pos["t"])].iterrows():
+        if (pos["side"] == 1 and r.low <= pos["sl"]) or (pos["side"] == -1 and r.high >= pos["sl"]): return "sl", t
+        if (pos["side"] == 1 and r.high >= pos["tp"]) or (pos["side"] == -1 and r.low <= pos["tp"]): return "tp", t
+    return "open", None

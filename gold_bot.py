@@ -432,6 +432,56 @@ def ans_step(state, gold_open):
     return ans
 
 
+def ans2_message(x, name, late, px, res=None):
+    buy = x["side"] == 1
+    ny = lambda t: pd.Timestamp(t).tz_convert("America/New_York").strftime("%H:%M")
+    rr = abs(x["tp"] - x["entry"]) / x["risk"]
+    late_s = f"\n⏱ الإشارة ديال {ny(x['t'])}، وصلات متأخرة {late:.0f} دقيقة. السعر دابا {px:.2f}" if late > 7 else ""
+    res_s = f"\n{'🎯 فاتت: الهدف ضرب' if res == 'tp' else '🔴 فاتت: الستوب ضرب'}" if res in ("tp", "sl") else ""
+    return (f"🧪 ANS 2 (سحب سيولة + MSS + FVG) - {name}\n"
+            f"{'شراء ⬆️' if buy else 'بيع ⬇️'} {name} دابا @ {x['entry']:.2f}\n"
+            f"السبب: سحب سيولة {'تحت القاع' if buy else 'فوق القمة'} ({x['sweep']:.2f}) ← تغير هيكل بقوة ← السعر لمس FVG ({x['zone'][0]:.2f}-{x['zone'][1]:.2f}) ورجع بقوة\n"
+            f"وقف الخسارة: 🔴 {x['sl']:.2f} ({x['risk']:.2f}$)\n"
+            f"الهدف: 🎯 {x['tp']:.2f} (أقرب {'قمة' if buy else 'قاع'}، RR {rr:.1f}){late_s}{res_s}\n"
+            f"ℹ️ باكتيست 59 يوم: عدد صفقات قليل بزاف (حوالي 10 فالذهب) وخاسر شوية. تجريبي. ديمو ولوت صغير.\n"
+            f"🕒 {ny(x['t'])} (نيويورك)")
+
+
+def ans2_step(state, gold_open):
+    a2 = list(state.get("ans2") or [])
+    if not ANS_ON:
+        return a2
+    try:
+        import ans_live
+        now_a = pd.Timestamp.now(tz="UTC")
+        for inst, name, on in (("XAUT-USDT", "الذهب", gold_open), ("BTC-USDT", "BTC", True)):
+            if not on: continue
+            try:
+                df_a = ans_live.load(inst); px = float(df_a.close.iloc[-1])
+                for pos in [p for p in a2 if p["inst"] == inst and not p.get("done")]:
+                    st, _t = ans_live.evaluate2(df_a, pos)
+                    if st in ("tp", "sl"):
+                        pts = abs(pos["tp"] - pos["entry"]) if st == "tp" else -pos["risk"]
+                        send(f"🧪 ANS 2 {name}: {'🎯 الهدف ضرب' if st == 'tp' else '🔴 الستوب ضرب'} ({pos['entry']:.2f} ← {pts:+.2f}$)"); pos["done"] = True
+                for x in ans_live.signals2(df_a, now_a):
+                    if any(p["key"] == x["key"] and p["inst"] == inst for p in a2): continue
+                    if any(p["inst"] == inst and not p.get("done") for p in a2): continue
+                    rec = dict(x, inst=inst, done=False)
+                    st, _t = ans_live.evaluate2(df_a, rec)
+                    late = (now_a - pd.Timestamp(x["t"])).total_seconds() / 60 - 5
+                    send(ans2_message(x, name, late, px, st))
+                    if st in ("tp", "sl"):
+                        rec["done"] = True
+                        send(f"🧪 ANS 2 {name}: {'🎯 الهدف ضرب' if st == 'tp' else '🔴 الستوب ضرب'} ({x['entry']:.2f} ← {(abs(x['tp'] - x['entry']) if st == 'tp' else -x['risk']):+.2f}$)")
+                    a2.append(rec)
+            except Exception as e:
+                print("ans2 failed:", inst, type(e).__name__, e)
+        a2 = a2[-60:]
+    except Exception as e:
+        print("ans2 failed:", type(e).__name__, e)
+    return a2
+
+
 def btc_step(state):
     btc = list(state.get("btc") or [])
     if not BTC_VOL:
@@ -498,6 +548,7 @@ def main():
         st = load_state()
         st["btc"] = btc_step(st)
         st["ans"] = ans_step(st, False)
+        st["ans2"] = ans2_step(st, False)
         with open(STATE, "w") as f:
             json.dump(st, f)
         print("weekend: BTC only")
@@ -669,6 +720,7 @@ def main():
 
     btc = btc_step(state)
     ans = ans_step(state, True)
+    ans2 = ans2_step(state, True)
 
     crk = list(state.get("crk") or [])
     if CRT_NQ:
@@ -711,7 +763,7 @@ def main():
 
     # نحفظو الحالة بعد الإرسال، باش إيلا فشل تيليغرام نعاودو نرسلو فالمرة الجاية
     with open(STATE, "w") as f:
-        json.dump({"tr": (tr if result else (state.get("tr") or []))[-30:], "sk": sk[-20:], "cr": cr_sent if cr_sent is not None else state.get("cr"), "ds": ds, "sw": sw, "sw2": sw2, "fb": fb, "smk": smk[-20:], "cdk": cdk[-20:], "crk": crk[-20:], "o45": o45, "o45g": o45g, "btc": btc, "ans": ans}, f)
+        json.dump({"tr": (tr if result else (state.get("tr") or []))[-30:], "sk": sk[-20:], "cr": cr_sent if cr_sent is not None else state.get("cr"), "ds": ds, "sw": sw, "sw2": sw2, "fb": fb, "smk": smk[-20:], "cdk": cdk[-20:], "crk": crk[-20:], "o45": o45, "o45g": o45g, "btc": btc, "ans": ans, "ans2": ans2}, f)
 
 
 if __name__ == "__main__":
