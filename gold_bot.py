@@ -675,7 +675,9 @@ def main():
         send("🧪 رسالة تجريبية (وهمية) - Claude Daily\n\n" + cdaily_message(
             {"sig": "A", "side": -1, "entry": 4140.0, "sl": 4151.0, "tp": 4123.5, "exit": 11, "t": t_}, 0.0))
         return
-    if BTC_VOL and not ga.market_expected_open():
+    _et = pd.Timestamp.now(tz="America/New_York")
+    _fri_summary = _et.weekday() == 4 and _et.hour == 17      # الجمعة 17:00-18:00: دورة كاملة وحدة باش يتصيفط ملخص النهار
+    if (BTC_VOL or BTC_RSI or ANS_ON) and not ga.market_expected_open() and not _fri_summary:
         # عطلة الذهب (الجمعة 17:00 ← الأحد 18:00 نيويورك): غير BTC (24/7)، بلا تحليل الذهب
         st = load_state()
         st["btc"] = btc_step(st)
