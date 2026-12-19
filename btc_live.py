@@ -5,7 +5,7 @@ MODE = os.getenv("BTC_MODE", "A")
 RVOL = float(os.getenv("BTC_RVOL", "1.5")); SL_ATR = float(os.getenv("BTC_SL", "1.0")); TP_ATR = float(os.getenv("BTC_TP", "1.5"))
 BREAK_N = 10; BODY_MIN = 0.5; BAND_SD = 2.0
 MIN_ATR_PCT = 0.03; BAR_MIN = 5
-BR_MIN = float(os.getenv("BTC_DELTA", "0.52"))   # فوليم الشراء/البيع: شراء خاصو ≥ هاد النسبة من الفوليم، بيع ≤ 1-هاد النسبة (0 = مطفي)
+BR_MIN = float(os.getenv("BTC_DELTA", "0"))   # فوليم الشراء/البيع: شراء خاصو ≥ هاد النسبة من الفوليم، بيع ≤ 1-هاد النسبة (0 = مطفي)
 
 
 def load(n=300):

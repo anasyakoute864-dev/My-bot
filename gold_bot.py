@@ -255,7 +255,7 @@ def o45g_message(x, off):
 def btc_message(x, late_min=0, now_px=None, result=None):
     buy = x["side"] == 1
     ny = lambda t: pd.Timestamp(t).tz_convert("America/New_York").strftime("%H:%M")
-    delta = f"\nفوليم الشراء/البيع: {x['br'] * 100:.0f}% شراء / {100 - x['br'] * 100:.0f}% بيع" if x.get("br") is not None else ""
+    delta = f"\nفوليم الشراء/البيع (تقريبي، كيتبدل): {x['br'] * 100:.0f}% شراء / {100 - x['br'] * 100:.0f}% بيع" if x.get("br") is not None else ""
     head = "🧪 BTC سكالب فوليم 5د (تجريبي)" + (" ⏪ إشارة فاتت" if result else "")
     late = f"\n⏱ الإشارة ديال {ny(x['t'])}، وصلات متأخرة {late_min:.0f} دقيقة. السعر دابا {now_px:.0f}" if late_min > 7 and now_px else ""
     res = f"\nالنتيجة: {'🎯 الهدف ضرب' if result[0] == 'tp' else '🔴 الستوب ضرب'} ({result[1]:+.0f}$ لكل 1 BTC)" if result else ""
@@ -580,7 +580,22 @@ def btc_step(state):
     return btc
 
 
+def crypto_only():
+    """دورة خفيفة كل 5 دقايق: غير BTC وANS وANS 2 وردود تلغرام (بلا تحليل الذهب)"""
+    st = load_state()
+    st["btc"] = btc_step(st)
+    gold_open = ga.market_expected_open()
+    st["ans"] = ans_step(st, gold_open)
+    st["ans2"] = ans2_step(st, gold_open)
+    st["tg_off"] = tg_commands(st)
+    with open(STATE, "w") as f:
+        json.dump(st, f)
+    print("crypto-only tick")
+
+
 def main():
+    if os.getenv("CRYPTO_ONLY") == "1":
+        return crypto_only()
     if not TOKEN or not CHAT_ID:
         sys.exit("TOKEN / CHAT_ID ناقصين")
     if TEST_SIGNAL:  # صفقة وهمية للتجربة فقط، ما كتمس حتى حالة
