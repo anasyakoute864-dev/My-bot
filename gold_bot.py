@@ -482,6 +482,69 @@ def ans2_step(state, gold_open):
     return a2
 
 
+def _px(inst):
+    try:
+        r = requests.get("https://www.okx.com/api/v5/market/ticker", params={"instId": inst}, timeout=10).json()
+        return float(r["data"][0]["last"])
+    except Exception:
+        return None
+
+
+def status_text(state):
+    ny = lambda t: pd.Timestamp(t).tz_convert("America/New_York").strftime("%d/%m %H:%M")
+    lines = []
+    rows = []
+    for p in state.get("btc") or []:
+        rows.append(("BTC فوليم", "BTC-USDT", p, "تنفيذ فوري"))
+    for p in state.get("ans") or []:
+        rows.append(("ANS", p["inst"], p, "Limit تنفذ" if p.get("filled") else "Limit ما تنفذش بعد"))
+    for p in state.get("ans2") or []:
+        rows.append(("ANS 2", p["inst"], p, "تنفيذ فوري"))
+    opened = [r for r in rows if not r[2].get("done")]
+    nm = {"BTC-USDT": "BTC", "XAUT-USDT": "الذهب"}
+    if opened:
+        lines.append("📌 الصفقات المفتوحة دابا:")
+        for sysname, inst, p, how in opened:
+            px = _px(inst); buy = p["side"] == 1
+            pnl = ""
+            if px is not None:
+                d = (px - p["entry"]) * p["side"]
+                pnl = f" | السعر {px:.2f} ({'+' if d >= 0 else ''}{d:.2f}$)"
+            lines.append(f"• {sysname} {nm.get(inst, inst)} {'شراء' if buy else 'بيع'} @ {p['entry']:.2f} | ستوب {p['sl']:.2f} | هدف {p['tp']:.2f} | {how} | {ny(p['t'])}{pnl}")
+    else:
+        lines.append("ما كاينة حتى صفقة مفتوحة دابا.")
+    done = sorted([r for r in rows if r[2].get("done")], key=lambda r: r[2]["t"])[-5:]
+    if done:
+        lines.append("\n🗂 آخر الإشارات لي سالات:")
+        for sysname, inst, p, how in done:
+            lines.append(f"• {sysname} {nm.get(inst, inst)} {'شراء' if p['side'] == 1 else 'بيع'} @ {p['entry']:.2f} ({ny(p['t'])})")
+    lines.append("\nℹ️ الجواب كيجي فحدود 15 دقيقة (البوت كيقرا الرسائل كل ربع ساعة). كلمات خدامة: /status ولا 'صفقة' ولا 'status'.")
+    return "\n".join(lines)
+
+
+def tg_commands(state):
+    """كيقرا رسائلك من تلغرام (كل 15 دقيقة) وكيجاوب على /status ولا كلمة 'صفقة'. كيجاوب غير على CHAT_ID ديالك"""
+    off = state.get("tg_off")
+    try:
+        r = requests.get(f"https://api.telegram.org/bot{TOKEN}/getUpdates", params={"offset": (off or 0), "timeout": 0, "allowed_updates": '["message"]'}, timeout=20).json()
+        ups = r.get("result") or []
+        if off is None:                     # أول مرة: نتجاهلو الرسائل القديمة
+            return (ups[-1]["update_id"] + 1) if ups else 0
+        for u in ups:
+            off = u["update_id"] + 1
+            m = u.get("message") or {}
+            if str((m.get("chat") or {}).get("id")) != str(CHAT_ID): continue
+            t = (m.get("text") or "").lower()
+            if t.startswith("/status") or t.startswith("/start") or "صفقة" in t or "صفقه" in t or "status" in t or "سفقة" in t:
+                send(status_text(state))
+            elif t.startswith("/"):
+                send("الأوامر: /status = الصفقات المفتوحة وآخر الإشارات")
+        return off
+    except Exception as e:
+        print("tg_commands failed:", type(e).__name__, str(e)[:100].replace(TOKEN, "***"))
+        return off
+
+
 def btc_step(state):
     btc = list(state.get("btc") or [])
     if not BTC_VOL:
@@ -549,6 +612,7 @@ def main():
         st["btc"] = btc_step(st)
         st["ans"] = ans_step(st, False)
         st["ans2"] = ans2_step(st, False)
+        st["tg_off"] = tg_commands(st)
         with open(STATE, "w") as f:
             json.dump(st, f)
         print("weekend: BTC only")
@@ -721,6 +785,7 @@ def main():
     btc = btc_step(state)
     ans = ans_step(state, True)
     ans2 = ans2_step(state, True)
+    tg_off = tg_commands({**state, "btc": btc, "ans": ans, "ans2": ans2})
 
     crk = list(state.get("crk") or [])
     if CRT_NQ:
@@ -763,7 +828,7 @@ def main():
 
     # نحفظو الحالة بعد الإرسال، باش إيلا فشل تيليغرام نعاودو نرسلو فالمرة الجاية
     with open(STATE, "w") as f:
-        json.dump({"tr": (tr if result else (state.get("tr") or []))[-30:], "sk": sk[-20:], "cr": cr_sent if cr_sent is not None else state.get("cr"), "ds": ds, "sw": sw, "sw2": sw2, "fb": fb, "smk": smk[-20:], "cdk": cdk[-20:], "crk": crk[-20:], "o45": o45, "o45g": o45g, "btc": btc, "ans": ans, "ans2": ans2}, f)
+        json.dump({"tr": (tr if result else (state.get("tr") or []))[-30:], "sk": sk[-20:], "cr": cr_sent if cr_sent is not None else state.get("cr"), "ds": ds, "sw": sw, "sw2": sw2, "fb": fb, "smk": smk[-20:], "cdk": cdk[-20:], "crk": crk[-20:], "o45": o45, "o45g": o45g, "btc": btc, "ans": ans, "ans2": ans2, "tg_off": tg_off}, f)
 
 
 if __name__ == "__main__":
