@@ -155,6 +155,7 @@ SMC = os.getenv("SMC", "0") == "1"                          # SMC تجريبي: 
 BTC_VOL = os.getenv("BTC_VOL", "0") == "1"                # بيتكوين سكالب بالفوليم 5د (تجريبي)
 RR_ = float(os.getenv("ANS_RR", "2.0"))
 BTC_RSI = os.getenv("BTC_RSI", "0") == "1"                # BTC بعد التشبع (RSI 20/80) + تأكيد، 5د و15د (تجريبي)
+ANS_BTC = os.getenv("ANS_BTC", "0") == "1"                # ANS/ANS 2 على BTC: مطفي (الباكتيست المصحح خاسر)
 ANS_ON = os.getenv("ANS", "0") == "1"                      # ANS: BOS + FVG + Order Block (ذهب + BTC، 5د، تجريبي)
 O45_GOLD = os.getenv("O45_GOLD", "0") == "1"               # الذهب: 9:45 فوق/تحت الافتتاح، إغلاق 16:00، ستوب 40
 O45_NQ = os.getenv("O45_NQ", "0") == "1"                   # ناسداك: 9:45 فوق/تحت الافتتاح، إغلاق 16:00 (تجريبي)
@@ -408,7 +409,7 @@ def ans_step(state, gold_open):
     try:
         import ans_live
         now_a = pd.Timestamp.now(tz="UTC")
-        for inst, name, on in (("XAUT-USDT", "الذهب", gold_open), ("BTC-USDT", "BTC", True)):
+        for inst, name, on in (("XAUT-USDT", "الذهب", gold_open), ("BTC-USDT", "BTC", ANS_BTC)):
             if not on: continue
             try:
                 df_a = ans_live.load(inst); px = float(df_a.close.iloc[-1])
@@ -467,7 +468,7 @@ def ans2_step(state, gold_open):
     try:
         import ans_live
         now_a = pd.Timestamp.now(tz="UTC")
-        for inst, name, on in (("XAUT-USDT", "الذهب", gold_open), ("BTC-USDT", "BTC", True)):
+        for inst, name, on in (("XAUT-USDT", "الذهب", gold_open), ("BTC-USDT", "BTC", ANS_BTC)):
             if not on: continue
             try:
                 df_a = ans_live.load(inst); px = float(df_a.close.iloc[-1])
