@@ -51,7 +51,7 @@ def evaluate(df, pos):
     d = df[df.index > pd.Timestamp(pos["t"])]; s = pos["side"]; filled = None
     for k, (t, r) in enumerate(d.iterrows()):
         if filled is None:
-            if (s == 1 and r.low <= pos["sl"]) or (s == -1 and r.high >= pos["sl"]): return "cancel", t
+            # السعر خاصو يمر بالدخول قبل الستوب. إلا لمس الاثنين فنفس الشمعة = تنفذ وضرب الستوب (خسارة)، ماشي إلغاء
             if (s == 1 and r.low <= pos["entry"]) or (s == -1 and r.high >= pos["entry"]): filled = t
             elif k + 1 >= VALID: return "cancel", t
             if filled is not None:

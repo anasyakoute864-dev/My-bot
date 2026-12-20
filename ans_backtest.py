@@ -33,8 +33,7 @@ def run(d, cost, rr, k=3, body_min=0.6, disp=1.0, ob_back=6, valid=24, maxrisk=3
         if risk <= 0 or risk > maxrisk * atr[i] or (side == 1 and stop >= entry) or (side == -1 and stop <= entry): i += 1; continue
         tp = entry + side * rr * risk; fill = None
         for j2 in range(i + 1, min(i + 1 + valid, n)):
-            if (side == 1 and l[j2] <= stop) or (side == -1 and h[j2] >= stop): break
-            if (side == 1 and l[j2] <= entry) or (side == -1 and h[j2] >= entry): fill = j2; break
+            if (side == 1 and l[j2] <= entry) or (side == -1 and h[j2] >= entry): fill = j2; break   # السعر لازم يمر بالدخول قبل الستوب
         if fill is None: i += 1; continue
         res = None; m = fill
         while m < n:
