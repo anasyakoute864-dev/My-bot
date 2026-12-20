@@ -1,4 +1,4 @@
-import contextlib, io, json, os, sys, traceback
+import contextlib, io, json, os, sys, time, traceback
 import pandas as pd
 import requests
 import gold_analyzer as ga
@@ -19,11 +19,23 @@ MAX_LOSSES_DAY = int(os.getenv("MAX_LOSSES_DAY", "0"))   # 0 = مطفي. بعد 
 def send(text):
     print("SENT>>", text.replace("\n", " | ")[:600])   # أرشيف فاللوغ باش نقدرو نراجعو كل إشارة
     for i in range(0, len(text), 3900):
-        r = requests.post(f"https://api.telegram.org/bot{TOKEN}/sendMessage",
-                          data={"chat_id": CHAT_ID, "text": text[i:i + 3900]}, timeout=20)
-        print("telegram:", r.status_code)
-        if not r.ok:
-            # ما نستعملوش raise_for_status باش ما يطلعش التوكن فاللوغ
+        last = None
+        for attempt in range(4):                       # إعادة المحاولة إلا تقطع الاتصال بتلغرام (قبل كان كيضيع الإرسال)
+            try:
+                r = requests.post(f"https://api.telegram.org/bot{TOKEN}/sendMessage",
+                                  data={"chat_id": CHAT_ID, "text": text[i:i + 3900]}, timeout=20)
+                print("telegram:", r.status_code)
+                if r.ok: break
+                last = f"{r.status_code} {r.text}"
+                if r.status_code not in (429, 500, 502, 503, 504): break
+                time.sleep(2 * (attempt + 1))
+            except requests.RequestException as e:
+                last = type(e).__name__                # ما نطبعوش الرسالة كاملة باش ما يبانش التوكن فاللوغ
+                print("telegram retry:", last)
+                time.sleep(2 * (attempt + 1))
+        else:
+            raise RuntimeError(f"Telegram failed after retries: {last}")
+        if last and not r.ok and r.status_code not in (429, 500, 502, 503, 504):
             raise RuntimeError(f"Telegram failed: {r.status_code} {r.text}")
 
 
