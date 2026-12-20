@@ -42,7 +42,7 @@ print("== SMC (أوامر Limit، بلوت 0.01) =="); ts_ = 0
 for tstr, s, ent, sl, tp, cancel in smc:
     t0 = pd.Timestamp(tstr, tz="America/New_York") + pd.Timedelta(minutes=15); fill = None; res = ("ما تنفذش/تلغى", 0.0)
     for ts, b in G[G.index >= t0].iterrows():
-        if ts > t0 + pd.Timedelta(hours=5): break
+        if fill is None and ts > t0 + pd.Timedelta(hours=5): break
         if fill is None:
             if (s == 1 and b.close < cancel) or (s == -1 and b.close > cancel): res = ("تلغى", 0.0); break
             if (s == 1 and b.low <= ent) or (s == -1 and b.high >= ent): fill = ts; res = ("تنفذ ومفتوح", 0.0)
