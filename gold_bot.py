@@ -155,6 +155,7 @@ SMC = os.getenv("SMC", "0") == "1"                          # SMC تجريبي: 
 BTC_VOL = os.getenv("BTC_VOL", "0") == "1"                # بيتكوين سكالب بالفوليم 5د (تجريبي)
 RR_ = float(os.getenv("ANS_RR", "2.0"))
 BTC_RSI_TFS = [x for x in os.getenv("BTC_RSI_TFS", "15m").split(",") if x]   # فريمات التشبع: 15د فقط (5د ضعف فالباكتيست والتداول الحقيقي)
+BTC_RSI2 = os.getenv("BTC_RSI2", "0") == "1"              # BTC التشبع 15د + فلتر اتجاه (5 ATR): استراتيجية منفصلة (تجريبي)
 BTC_RSI = os.getenv("BTC_RSI", "0") == "1"                # BTC بعد التشبع (RSI 20/80) + تأكيد، 5د و15د (تجريبي)
 ANS_BTC = os.getenv("ANS_BTC", "0") == "1"                # ANS/ANS 2 على BTC: مطفي (الباكتيست المصحح خاسر)
 ANS_ON = os.getenv("ANS", "0") == "1"                      # ANS: BOS + FVG + Order Block (ذهب + BTC، 5د، تجريبي)
@@ -513,6 +514,8 @@ def status_text(state):
         rows.append(("BTC فوليم", "BTC-USDT", p, "تنفيذ فوري"))
     for p in state.get("btcr") or []:
         rows.append((f"BTC تشبع {p['tf'].replace('m', 'د')}", "BTC-USDT", p, "تنفيذ فوري"))
+    for p in state.get("btcr2") or []:
+        rows.append((f"BTC تشبع+اتجاه {p['tf'].replace('m', 'د')}", "BTC-USDT", p, "تنفيذ فوري"))
     for p in state.get("ans") or []:
         rows.append(("ANS", p["inst"], p, "Limit تنفذ" if p.get("filled") else "Limit ما تنفذش بعد"))
     for p in state.get("ans2") or []:
@@ -562,12 +565,12 @@ def tg_commands(state):
         return off
 
 
-def btcr_message(x, late, px, res=None):
+def btcr_message(x, late, px, res=None, title="BTC بعد التشبع"):
     buy = x["side"] == 1
     ny = lambda t: pd.Timestamp(t).tz_convert("America/New_York").strftime("%H:%M")
     late_s = f"\n⏱ الإشارة ديال {ny(x['t'])}، وصلات متأخرة {late:.0f} دقيقة. السعر دابا {px:.0f}" if late > 7 else ""
     res_s = f"\n{'🎯 فاتت: الهدف ضرب' if res == 'tp' else '🔴 فاتت: الستوب ضرب'}" if res in ("tp", "sl") else ""
-    return (f"🧪 BTC بعد التشبع {x['tf'].replace('m', 'د')} (تجريبي)\n"
+    return (f"🧪 {title} {x['tf'].replace('m', 'د')} (تجريبي)\n"
             f"{'شراء' if buy else 'بيع'} BTC {'⬆️' if buy else '⬇️'} دابا @ {x['entry']:.0f}\n"
             f"السبب: {'تشبع بيعي' if buy else 'تشبع شرائي'} (RSI {x['rsi']:.0f}) ثم شمعة {'صاعدة' if buy else 'نازلة'} تأكد الارتداد\n"
             f"وقف الخسارة: 🔴 {x['sl']:.0f} ({x['risk']:.0f}$)\n"
@@ -576,10 +579,11 @@ def btcr_message(x, late, px, res=None):
             f"🕒 {ny(x['t'])} (نيويورك)")
 
 
-def btcr_step(state):
-    br = list(state.get("btcr") or [])
-    if not BTC_RSI:
+def btcr_step(state, key="btcr", trend_k=None):
+    br = list(state.get(key) or [])
+    if not (BTC_RSI2 if trend_k is not None else BTC_RSI):
         return br
+    title = "BTC تشبع + اتجاه" if trend_k is not None else "BTC بعد التشبع"
     try:
         import btc_rsi_live, btc_live
         now_b = pd.Timestamp.now(tz="UTC")
@@ -589,9 +593,9 @@ def btcr_step(state):
                 for pos in [p for p in br if p["tf"] == tf and not p.get("done")]:
                     kind, pts, rt = btc_live.evaluate(df_r, pos)
                     if kind:
-                        send(f"🧪 BTC تشبع {tf.replace('m', 'د')}: {'🎯 الهدف ضرب' if kind == 'tp' else '🔴 الستوب ضرب'} ({pos['entry']:.0f} ← {pts:+.0f}$ لكل 1 BTC)")
+                        send(f"🧪 {'BTC تشبع + اتجاه' if trend_k is not None else 'BTC تشبع'} {tf.replace('m', 'د')}: {'🎯 الهدف ضرب' if kind == 'tp' else '🔴 الستوب ضرب'} ({pos['entry']:.0f} ← {pts:+.0f}$ لكل 1 BTC)")
                         pos["done"] = True; pos["rt"] = str(rt)
-                for x in btc_rsi_live.signals(df_r, tf, now_b):
+                for x in btc_rsi_live.signals(df_r, tf, now_b, trend_k=trend_k):
                     if any(p["key"] == x["key"] for p in br): continue
                     tx = pd.Timestamp(x["t"])
                     if any(p["tf"] == tf and ((not p.get("done") and pd.Timestamp(p["t"]) < tx) or (p.get("rt") and pd.Timestamp(p["t"]) < tx <= pd.Timestamp(p["rt"]) + pd.Timedelta(minutes=3 * btc_rsi_live.MIN[tf]))) for p in br):
@@ -599,10 +603,10 @@ def btcr_step(state):
                     rec = dict(x, done=False)
                     kind, pts, rt = btc_live.evaluate(df_r, rec)
                     late = (now_b - tx).total_seconds() / 60 - btc_rsi_live.MIN[tf]
-                    send(btcr_message(x, late, px, kind))
+                    send(btcr_message(x, late, px, kind, title))
                     if kind:
                         rec["done"] = True; rec["rt"] = str(rt)
-                        send(f"🧪 BTC تشبع {tf.replace('m', 'د')}: {'🎯 الهدف ضرب' if kind == 'tp' else '🔴 الستوب ضرب'} ({x['entry']:.0f} ← {pts:+.0f}$ لكل 1 BTC)")
+                        send(f"🧪 {'BTC تشبع + اتجاه' if trend_k is not None else 'BTC تشبع'} {tf.replace('m', 'د')}: {'🎯 الهدف ضرب' if kind == 'tp' else '🔴 الستوب ضرب'} ({x['entry']:.0f} ← {pts:+.0f}$ لكل 1 BTC)")
                     br.append(rec)
             except Exception as e:
                 print("btcr failed:", tf, type(e).__name__, e)
@@ -652,6 +656,7 @@ def crypto_only():
     st = load_state()
     st["btc"] = btc_step(st)
     st["btcr"] = btcr_step(st)
+    st["btcr2"] = btcr_step(st, "btcr2", 5.0)
     gold_open = ga.market_expected_open()
     st["ans"] = ans_step(st, gold_open)
     st["ans2"] = ans2_step(st, gold_open)
@@ -696,6 +701,7 @@ def main():
         st = load_state()
         st["btc"] = btc_step(st)
         st["btcr"] = btcr_step(st)
+        st["btcr2"] = btcr_step(st, "btcr2", 5.0)
         st["ans"] = ans_step(st, False)
         st["ans2"] = ans2_step(st, False)
         st["tg_off"] = tg_commands(st)
@@ -870,9 +876,10 @@ def main():
 
     btc = btc_step(state)
     btcr = btcr_step(state)
+    btcr2 = btcr_step(state, "btcr2", 5.0)
     ans = ans_step(state, True)
     ans2 = ans2_step(state, True)
-    tg_off = tg_commands({**state, "btc": btc, "btcr": btcr, "ans": ans, "ans2": ans2})
+    tg_off = tg_commands({**state, "btc": btc, "btcr": btcr, "btcr2": btcr2, "ans": ans, "ans2": ans2})
 
     crk = list(state.get("crk") or [])
     if CRT_NQ:
@@ -915,7 +922,7 @@ def main():
 
     # نحفظو الحالة بعد الإرسال، باش إيلا فشل تيليغرام نعاودو نرسلو فالمرة الجاية
     with open(STATE, "w") as f:
-        json.dump({"tr": (tr if result else (state.get("tr") or []))[-30:], "sk": sk[-20:], "cr": cr_sent if cr_sent is not None else state.get("cr"), "ds": ds, "sw": sw, "sw2": sw2, "fb": fb, "smk": smk[-20:], "cdk": cdk[-20:], "crk": crk[-20:], "o45": o45, "o45g": o45g, "btc": btc, "btcr": btcr, "ans": ans, "ans2": ans2, "tg_off": tg_off}, f)
+        json.dump({"tr": (tr if result else (state.get("tr") or []))[-30:], "sk": sk[-20:], "cr": cr_sent if cr_sent is not None else state.get("cr"), "ds": ds, "sw": sw, "sw2": sw2, "fb": fb, "smk": smk[-20:], "cdk": cdk[-20:], "crk": crk[-20:], "o45": o45, "o45g": o45g, "btc": btc, "btcr": btcr, "btcr2": btcr2, "ans": ans, "ans2": ans2, "tg_off": tg_off}, f)
 
 
 if __name__ == "__main__":

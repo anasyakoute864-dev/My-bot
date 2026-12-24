@@ -17,10 +17,11 @@ def prep(df):
     d["atr"] = pd.concat([d.high - d.low, (d.high - pc).abs(), (d.low - pc).abs()], axis=1).max(axis=1).rolling(14).mean()
     dl = c.diff(); up = dl.clip(lower=0).ewm(alpha=1 / 14, adjust=False).mean(); dn = (-dl.clip(upper=0)).ewm(alpha=1 / 14, adjust=False).mean()
     d["rsi"] = 100 - 100 / (1 + up / dn)
+    d["ema"] = c.ewm(span=200, adjust=False).mean(); d["dist"] = (c - d.ema) / d.atr      # مسافة السعر على EMA200 بالـATR
     return d
 
 
-def signals(df, tf, now, window_min=50):
+def signals(df, tf, now, window_min=50, trend_k=None):
     d = prep(df); out = []
     for i in range(30, len(d)):
         t = d.index[i]
@@ -31,7 +32,8 @@ def signals(df, tf, now, window_min=50):
         if p.rsi <= LO and r.close > r.open and r.close > p.close: s = 1
         if p.rsi >= 100 - LO and r.close < r.open and r.close < p.close: s = -1
         if not s: continue
+        if trend_k is not None and not np.isnan(r.dist) and ((s == 1 and r.dist <= -trend_k) or (s == -1 and r.dist >= trend_k)): continue   # ضد اتجاه قوي: ما ندخلوش
         e = float(r.close); a = float(r.atr)
-        out.append({"key": f"btcr{tf}{int(t.timestamp())}", "tf": tf, "t": str(t), "side": s, "entry": e, "sl": e - s * SL_ATR * a, "tp": e + s * TP_ATR * a,
+        out.append({"key": f"btcr{'k' if trend_k is not None else ''}{tf}{int(t.timestamp())}", "tf": tf, "t": str(t), "side": s, "entry": e, "sl": e - s * SL_ATR * a, "tp": e + s * TP_ATR * a,
                     "risk": SL_ATR * a, "rsi": float(p.rsi)})
     return out
