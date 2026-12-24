@@ -154,6 +154,7 @@ SWING = os.getenv("SWING", "0") == "1"                      # Claude Swing: سو
 SMC = os.getenv("SMC", "0") == "1"                          # SMC تجريبي: تغير الاتجاه + FVG (15 دقيقة)
 BTC_VOL = os.getenv("BTC_VOL", "0") == "1"                # بيتكوين سكالب بالفوليم 5د (تجريبي)
 RR_ = float(os.getenv("ANS_RR", "2.0"))
+BTC_RSI_TFS = [x for x in os.getenv("BTC_RSI_TFS", "15m").split(",") if x]   # فريمات التشبع: 15د فقط (5د ضعف فالباكتيست والتداول الحقيقي)
 BTC_RSI = os.getenv("BTC_RSI", "0") == "1"                # BTC بعد التشبع (RSI 20/80) + تأكيد، 5د و15د (تجريبي)
 ANS_BTC = os.getenv("ANS_BTC", "0") == "1"                # ANS/ANS 2 على BTC: مطفي (الباكتيست المصحح خاسر)
 ANS_ON = os.getenv("ANS", "0") == "1"                      # ANS: BOS + FVG + Order Block (ذهب + BTC، 5د، تجريبي)
@@ -582,7 +583,7 @@ def btcr_step(state):
     try:
         import btc_rsi_live, btc_live
         now_b = pd.Timestamp.now(tz="UTC")
-        for tf in ("5m", "15m"):
+        for tf in BTC_RSI_TFS:
             try:
                 df_r = btc_rsi_live.load(tf); px = float(df_r.close.iloc[-1])
                 for pos in [p for p in br if p["tf"] == tf and not p.get("done")]:
