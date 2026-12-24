@@ -29,11 +29,11 @@ def run(d, lo, sl, tp, k, cp, cd=3, maxbars=150):
     return out
 for name, iv in (("5m/59d", "5m"), ("15m/59d", "15m")):
     d = prep(load(iv, "59d")); print(name, "rows", len(d), "last", d.dt.iloc[-1])
-    last7 = d.dt.iloc[-1] - pd.Timedelta(days=7)
+    last7 = pd.Timestamp(d.dt.iloc[-1]) - pd.Timedelta(days=7)
     for k, lo in itertools.product((None, 8, 5, 3), (20,)):
         for cp in (0.0002, 0.0005):
             t = run(d, lo, 2.5, 1.0, k, cp)
             if len(t) < 10: print(f"{name} k={k} cost={cp*100:.2f}% n={len(t)}"); continue
             v = [x[1] for x in t]; h2 = len(v)//2; w = [x for x in v if x > 0]; ls = [x for x in v if x < 0]
-            l7 = [x[1] for x in t if pd.Timestamp(x[0]) >= last7]
+            l7 = [x[1] for x in t if (pd.Timestamp(x[0]).tz_localize(None) if pd.Timestamp(x[0]).tzinfo is None else pd.Timestamp(x[0]).tz_convert(None)) >= (last7.tz_localize(None) if last7.tzinfo is None else last7.tz_convert(None))]
             print(f"{name} filter_k={k} cost={cp*100:.2f}%: n={len(v)} win%={100*len(w)/len(v):.0f} total={sum(v):+.0f} h1={sum(v[:h2]):+.0f} h2={sum(v[h2:]):+.0f} | آخر7أيام n={len(l7)} total={sum(l7):+.0f} | avgW={np.mean(w):.0f} avgL={np.mean(ls) if ls else 0:.0f}")
