@@ -155,6 +155,7 @@ SMC = os.getenv("SMC", "0") == "1"                          # SMC تجريبي: 
 BTC_VOL = os.getenv("BTC_VOL", "0") == "1"                # بيتكوين سكالب بالفوليم 5د (تجريبي)
 RR_ = float(os.getenv("ANS_RR", "2.0"))
 BTC_RSI_TFS = [x for x in os.getenv("BTC_RSI_TFS", "15m").split(",") if x]   # فريمات التشبع: 15د فقط (5د ضعف فالباكتيست والتداول الحقيقي)
+GPULL = os.getenv("GPULL", "0") == "1"                  # الذهب: تراجع فاتجاه صاعد (شراء فقط، 1h)
 BTC_RSI2 = os.getenv("BTC_RSI2", "0") == "1"              # BTC التشبع 15د + فلتر اتجاه (5 ATR): استراتيجية منفصلة (تجريبي)
 BTC_RSI = os.getenv("BTC_RSI", "0") == "1"                # BTC بعد التشبع (RSI 20/80) + تأكيد، 5د و15د (تجريبي)
 ANS_BTC = os.getenv("ANS_BTC", "0") == "1"                # ANS/ANS 2 على BTC: مطفي (الباكتيست المصحح خاسر)
@@ -516,6 +517,8 @@ def status_text(state):
         rows.append((f"BTC تشبع {p['tf'].replace('m', 'د')}", "BTC-USDT", p, "تنفيذ فوري"))
     for p in state.get("btcr2") or []:
         rows.append((f"BTC تشبع+اتجاه {p['tf'].replace('m', 'د')}", "BTC-USDT", p, "تنفيذ فوري"))
+    for p in state.get("gpull") or []:
+        rows.append(("الذهب تراجع 1س", "XAUT-USDT", p, "تنفيذ فوري"))
     for p in state.get("ans") or []:
         rows.append(("ANS", p["inst"], p, "Limit تنفذ" if p.get("filled") else "Limit ما تنفذش بعد"))
     for p in state.get("ans2") or []:
@@ -616,6 +619,52 @@ def btcr_step(state, key="btcr", trend_k=None):
     return br
 
 
+def gpull_message(x, late, px, res=None):
+    ny = lambda t: pd.Timestamp(t).tz_convert("America/New_York").strftime("%H:%M")
+    late_s = f"\n⏱ الإشارة ديال {ny(x['t'])}، وصلات متأخرة {late:.0f} دقيقة. السعر دابا {px:.2f}" if late > 7 else ""
+    res_s = f"\n{'🎯 فاتت: الهدف ضرب' if res == 'tp' else '🔴 فاتت: الستوب ضرب'}" if res in ("tp", "sl") else ""
+    return (f"🧪 الذهب تراجع فاتجاه صاعد 1س (تجريبي)\n"
+            f"شراء ⬆️ دابا @ {x['entry']:.2f}\n"
+            f"السبب: اتجاه صاعد (EMA50>EMA200) + تشبع بيعي (RSI {x['rsi']:.0f}) + شمعة صاعدة تأكد\n"
+            f"وقف الخسارة: 🔴 {x['sl']:.2f} ({x['risk']:.2f}$)\n"
+            f"الهدف: 🎯 {x['tp']:.2f} ({abs(x['tp'] - x['entry']):.2f}$){late_s}{res_s}\n"
+            f"ℹ️ باكتيست 730 يوم: شراء فقط، 101 صفقة، 85% ربح، +567$ لكل 0.01 لوت. الستوب 4 مرات الهدف: خسارة وحدة كتمحي 4 ربحات. فترة صعود قوي للذهب، ماشي ضمان. ديمو ولوت صغير.\n"
+            f"🕒 {ny(x['t'])} (نيويورك)")
+
+
+def gpull_step(state, gold_open):
+    gp = list(state.get("gpull") or [])
+    if not GPULL:
+        return gp
+    try:
+        import gold_pull_live, btc_live
+        now_b = pd.Timestamp.now(tz="UTC")
+        df = gold_pull_live.load(); px = float(df.close.iloc[-1])
+        for pos in [p for p in gp if not p.get("done")]:
+            kind, pts, rt = btc_live.evaluate(df, pos)
+            if kind:
+                send(f"🧪 الذهب تراجع 1س: {'🎯 الهدف ضرب' if kind == 'tp' else '🔴 الستوب ضرب'} ({pos['entry']:.2f} ← {pts:+.2f}$ لكل 0.01 لوت)")
+                pos["done"] = True; pos["rt"] = str(rt)
+        if gold_open:
+            for x in gold_pull_live.signals(df, now_b):
+                if any(p["key"] == x["key"] for p in gp): continue
+                tx = pd.Timestamp(x["t"])
+                if any(not p.get("done") for p in gp): continue     # صفقة وحدة فكل مرة
+                if any(p.get("rt") and tx <= pd.Timestamp(p["rt"]) + pd.Timedelta(hours=3) for p in gp): continue
+                rec = dict(x, done=False)
+                kind, pts, rt = btc_live.evaluate(df, rec)
+                late = (now_b - tx).total_seconds() / 60 - 60
+                send(gpull_message(x, late, px, kind))
+                if kind:
+                    rec["done"] = True; rec["rt"] = str(rt)
+                    send(f"🧪 الذهب تراجع 1س: {'🎯 الهدف ضرب' if kind == 'tp' else '🔴 الستوب ضرب'} ({x['entry']:.2f} ← {pts:+.2f}$ لكل 0.01 لوت)")
+                gp.append(rec)
+        gp = gp[-40:]
+    except Exception as e:
+        print("gpull failed:", type(e).__name__, e)
+    return gp
+
+
 def btc_step(state):
     btc = list(state.get("btc") or [])
     if not BTC_VOL:
@@ -660,6 +709,7 @@ def crypto_only():
     gold_open = ga.market_expected_open()
     st["ans"] = ans_step(st, gold_open)
     st["ans2"] = ans2_step(st, gold_open)
+    st["gpull"] = gpull_step(st, gold_open)
     st["tg_off"] = tg_commands(st)
     with open(STATE, "w") as f:
         json.dump(st, f)
@@ -704,6 +754,7 @@ def main():
         st["btcr2"] = btcr_step(st, "btcr2", 5.0)
         st["ans"] = ans_step(st, False)
         st["ans2"] = ans2_step(st, False)
+        st["gpull"] = gpull_step(st, False)
         st["tg_off"] = tg_commands(st)
         with open(STATE, "w") as f:
             json.dump(st, f)
@@ -879,7 +930,8 @@ def main():
     btcr2 = btcr_step(state, "btcr2", 5.0)
     ans = ans_step(state, True)
     ans2 = ans2_step(state, True)
-    tg_off = tg_commands({**state, "btc": btc, "btcr": btcr, "btcr2": btcr2, "ans": ans, "ans2": ans2})
+    gpull = gpull_step(state, True)
+    tg_off = tg_commands({**state, "btc": btc, "btcr": btcr, "btcr2": btcr2, "gpull": gpull, "ans": ans, "ans2": ans2})
 
     crk = list(state.get("crk") or [])
     if CRT_NQ:
@@ -922,7 +974,7 @@ def main():
 
     # نحفظو الحالة بعد الإرسال، باش إيلا فشل تيليغرام نعاودو نرسلو فالمرة الجاية
     with open(STATE, "w") as f:
-        json.dump({"tr": (tr if result else (state.get("tr") or []))[-30:], "sk": sk[-20:], "cr": cr_sent if cr_sent is not None else state.get("cr"), "ds": ds, "sw": sw, "sw2": sw2, "fb": fb, "smk": smk[-20:], "cdk": cdk[-20:], "crk": crk[-20:], "o45": o45, "o45g": o45g, "btc": btc, "btcr": btcr, "btcr2": btcr2, "ans": ans, "ans2": ans2, "tg_off": tg_off}, f)
+        json.dump({"tr": (tr if result else (state.get("tr") or []))[-30:], "sk": sk[-20:], "cr": cr_sent if cr_sent is not None else state.get("cr"), "ds": ds, "sw": sw, "sw2": sw2, "fb": fb, "smk": smk[-20:], "cdk": cdk[-20:], "crk": crk[-20:], "o45": o45, "o45g": o45g, "btc": btc, "btcr": btcr, "btcr2": btcr2, "gpull": gpull, "ans": ans, "ans2": ans2, "tg_off": tg_off}, f)
 
 
 if __name__ == "__main__":
