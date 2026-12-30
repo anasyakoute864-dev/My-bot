@@ -17,6 +17,8 @@ input double InpMaxLossUSD   = 0.89;   // أقصى خسارة للصفقة با�
 input double InpTpUSD        = 1.0;    // الهدف بالدولار فوضع MaxLoss (0 = أهداف ATR)
 input int    InpMaxPositions = 3;      // أقصى صفقات مفتوحة فنفس الوقت (متتالية)
 input double InpDailyLossUSD = 3.0;    // إلا خسر هاد المبلغ اليوم يوقف حتى الغد (0 = بلا حد)
+input bool   InpSoftStop     = true;   // الروبو كيسد الصفقة بنفسو فاش الخسارة توصل MaxLoss (بلا ستوب ديال السيرفر)
+input double InpEmergencyUSD = 2.5;    // ستوب طوارئ بعيد فالسيرفر (حماية إلا طفى الكمبيوتر/الأنترنت). 0 = بلا ستوب نهائيا (خطير)
 input int    InpMinStopPts   = 20;     // أقل مسافة ستوب مقبولة (نقاط) فوق السبريد
 input int    InpMinScore     = 3;      // أقل نقط للشراء (البوت: 3)
 input int    InpSellExtra    = 1;      // نقطة زايدة للبيع
@@ -257,8 +259,27 @@ double TodayPL()
    return pl;
 }
 
+// ستوب برمجي: كيسد الصفقة إلا الخسارة العائمة (مع السبريد) وصلات MaxLoss
+void ManageSoftStop()
+{
+   if(!InpSoftStop || InpMaxLossUSD <= 0) return;
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {
+      ulong tk = PositionGetTicket(i);
+      if(tk == 0) continue;
+      if(PositionGetInteger(POSITION_MAGIC) != InpMagic || PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
+      double pl = PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP);
+      if(pl <= -InpMaxLossUSD)
+      {
+         if(trade.PositionClose(tk)) PrintFormat("سد برمجي: خسارة %.2f$ (الحد %.2f$)", pl, InpMaxLossUSD);
+         else PrintFormat("فشل السد البرمجي #%I64u خطأ %d", tk, GetLastError());
+      }
+   }
+}
+
 void OnTick()
 {
+   ManageSoftStop();                     // كل تيك
    datetime bt = iTime(_Symbol, PERIOD_M15, 0);
    if(bt == g_lastBar) return;
    g_lastBar = bt;                       // شمعة جديدة = اللي قبلها سدات
@@ -300,7 +321,13 @@ void OnTick()
       nt = 1;
       if(InpTpUSD > 0) tpDist = InpTpUSD / (InpLot * (tv / ts));
    }
-   double sl = NormalizeDouble(px - side * risk, _Digits);
+   double slDist = risk;
+   if(InpMaxLossUSD > 0 && InpSoftStop)
+   {
+      double tv2 = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_VALUE), ts2 = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE);
+      slDist = (InpEmergencyUSD > 0 && tv2 > 0 && ts2 > 0) ? InpEmergencyUSD / (InpLot * (tv2 / ts2)) : 0;   // 0 = بلا ستوب سيرفر
+   }
+   double sl = (slDist > 0) ? NormalizeDouble(px - side * slDist, _Digits) : 0;
    PrintFormat("Score %.1f -> %s @ %.2f SL %.2f (خطر %.2f) ATR %.2f", sc, side == 1 ? "BUY" : "SELL", px, sl, risk, a);
    bool any = false;
    for(int k = 0; k < nt; k++)
