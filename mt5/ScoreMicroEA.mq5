@@ -19,6 +19,9 @@ input int    InpMaxPositions = 3;      // أقصى صفقات مفتوحة فن�
 input double InpDailyLossUSD = 3.0;    // إلا خسر هاد المبلغ اليوم يوقف حتى الغد (0 = بلا حد)
 input bool   InpSoftStop     = true;   // الروبو كيسد الصفقة بنفسو فاش الخسارة توصل MaxLoss (بلا ستوب ديال السيرفر)
 input double InpEmergencyUSD = 2.5;    // ستوب طوارئ بعيد فالسيرفر (حماية إلا طفى الكمبيوتر/الأنترنت). 0 = بلا ستوب نهائيا (خطير)
+input bool   InpRunWinners   = true;   // خلي الصفقة الرابحة تكمل: ملي توصل InpTpUSD ما تتسدش، كتتبع القمة
+input double InpGiveBackUSD  = 0.35;   // تسد ملي الربح يرجع هاد المبلغ من أعلى نقطة وصل ليها
+input double InpMaxTpUSD     = 5.0;    // سقف الهدف فالسيرفر فوضع الجري (حماية)
 input int    InpMinStopPts   = 20;     // أقل مسافة ستوب مقبولة (نقاط) فوق السبريد
 input int    InpMinScore     = 3;      // أقل نقط للشراء (البوت: 3)
 input int    InpSellExtra    = 1;      // نقطة زايدة للبيع
@@ -277,8 +280,37 @@ void ManageSoftStop()
    }
 }
 
+ulong  g_tk[20]; double g_peak[20]; int g_n = 0;
+// جري الربح: ملي الربح يوصل InpTpUSD كنتبعو القمة، وكنسدو ملي يرجع InpGiveBackUSD
+void ManageRunner()
+{
+   if(!InpRunWinners || InpTpUSD <= 0) return;
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {
+      ulong tk = PositionGetTicket(i);
+      if(tk == 0) continue;
+      if(PositionGetInteger(POSITION_MAGIC) != InpMagic || PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
+      double pl = PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP);
+      int k = -1; for(int j = 0; j < g_n; j++) if(g_tk[j] == tk) { k = j; break; }
+      if(k < 0)
+      {
+         if(pl < InpTpUSD) continue;                     // ما وصلش الهدف بعد
+         if(g_n >= 20) g_n = 0;
+         k = g_n++; g_tk[k] = tk; g_peak[k] = pl;
+         PrintFormat("#%I64u وصل الهدف (%.2f$)، كنخليه يكمل", tk, pl);
+      }
+      if(pl > g_peak[k]) g_peak[k] = pl;
+      if(pl <= g_peak[k] - InpGiveBackUSD)
+      {
+         if(trade.PositionClose(tk)) PrintFormat("سد الربح: %.2f$ (القمة %.2f$)", pl, g_peak[k]);
+         g_tk[k] = 0;
+      }
+   }
+}
+
 void OnTick()
 {
+   ManageRunner();
    ManageSoftStop();                     // كل تيك
    datetime bt = iTime(_Symbol, PERIOD_M15, 0);
    if(bt == g_lastBar) return;
@@ -319,7 +351,7 @@ void OnTick()
          return;
       }
       nt = 1;
-      if(InpTpUSD > 0) tpDist = InpTpUSD / (InpLot * (tv / ts));
+      if(InpTpUSD > 0) tpDist = (InpRunWinners ? MathMax(InpMaxTpUSD, InpTpUSD) : InpTpUSD) / (InpLot * (tv / ts));
    }
    double slDist = risk;
    if(InpMaxLossUSD > 0 && InpSoftStop)
