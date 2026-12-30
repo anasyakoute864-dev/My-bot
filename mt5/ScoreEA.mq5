@@ -12,7 +12,7 @@
 #include <Trade/Trade.mqh>
 
 input double InpLot          = 0.01;   // لوت لكل هدف (كل هدف = صفقة)
-input int    InpTargets      = 5;      // عدد الأهداف/الصفقات (1..5)
+input int    InpTargets      = 1;      // عدد الأهداف/الصفقات (1..5)
 input int    InpMinScore     = 3;      // أقل نقط للشراء (البوت: 3)
 input int    InpSellExtra    = 1;      // نقطة زايدة للبيع
 input double InpStopATR      = 2.5;    // الستوب = X ATR
@@ -22,7 +22,7 @@ input double InpT3           = 1.5;
 input double InpT4           = 2.0;
 input double InpT5           = 2.5;
 input int    InpCooldownMin  = 60;     // مدة الانتظار بين إشارتين
-input int    InpMaxSpreadPts = 60;     // أقصى سبريد (نقاط)
+input int    InpMaxSpreadPts = 100;     // أقصى سبريد (نقاط)
 input bool   InpUseDaily     = true;   // هيكل اليومي (+2/-2)
 input long   InpMagic        = 770031;
 input int    InpBars         = 1500;   // عدد شموع 15د للتحليل
