@@ -22,6 +22,9 @@ input double InpEmergencyUSD = 2.5;    // ستوب طوارئ بعيد فالس�
 input bool   InpRunWinners   = true;   // خلي الصفقة الرابحة تكمل: ملي توصل InpTpUSD ما تتسدش، كتتبع القمة
 input double InpGiveBackUSD  = 0.35;   // تسد ملي الربح يرجع هاد المبلغ من أعلى نقطة وصل ليها
 input double InpMaxTpUSD     = 5.0;    // سقف الهدف فالسيرفر فوضع الجري (حماية)
+input bool   InpCandleMode   = true;   // وضع الشموع: كل شمعة 15د كتسد، كندخل فاتجاهها (طالعة = شراء، نازلة = بيع)
+input double InpCandleBodyATR= 0.3;    // أقل حجم للجسم (× ATR) باش تتحسب الشمعة
+input bool   InpCandleScoreFilter = false; // ما ندخلش ضد Score (نقاط الهيكل). true = إشارات أقل وأحسن
 input int    InpMinStopPts   = 20;     // أقل مسافة ستوب مقبولة (نقاط) فوق السبريد
 input int    InpMinScore     = 3;      // أقل نقط للشراء (البوت: 3)
 input int    InpSellExtra    = 1;      // نقطة زايدة للبيع
@@ -330,7 +333,15 @@ void OnTick()
    double sc = Score(side, price, a);
    double need = InpMinScore + (sc < 0 ? InpSellExtra : 0);
    PrintFormat("Score=%.1f (يلزم %.0f) بار %s ATR=%.2f سبريد=%d", sc, need, TimeToString(R[got-1].time), a, (int)SymbolInfoInteger(_Symbol, SYMBOL_SPREAD));
-   if(side == 0 || MathAbs(sc) < need) return;
+   if(InpCandleMode)
+   {
+      double body = R[got-1].close - R[got-1].open;
+      if(MathAbs(body) < InpCandleBodyATR * a) return;
+      int cs = (body > 0) ? 1 : -1;
+      if(InpCandleScoreFilter && ((cs == 1 && sc < 0) || (cs == -1 && sc > 0))) return;
+      side = cs;
+   }
+   else if(side == 0 || MathAbs(sc) < need) return;
 
    double risk = InpStopATR * a;
    double tk[5] = {InpT1, InpT2, InpT3, InpT4, InpT5};
