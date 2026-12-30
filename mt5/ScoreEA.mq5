@@ -252,6 +252,7 @@ void OnTick()
    int side; double price, a;
    double sc = Score(side, price, a);
    double need = InpMinScore + (sc < 0 ? InpSellExtra : 0);
+   PrintFormat("Score=%.1f (يلزم %.0f) بار %s ATR=%.2f سبريد=%d", sc, need, TimeToString(R[got-1].time), a, (int)SymbolInfoInteger(_Symbol, SYMBOL_SPREAD));
    if(side == 0 || MathAbs(sc) < need) return;
 
    double risk = InpStopATR * a;
