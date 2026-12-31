@@ -1,27 +1,27 @@
 //+------------------------------------------------------------------+
-//| BasketEA.mq5 v2.00 - سلة شراء وبيع                                |
+//| BasketEA.mq5 v3.00 - سلة شراء وبيع                                |
 //| - الخطوة كتتبدل مع حركة السوق (ATR)                               |
 //| - كيسد الكل على الربح، وإلا كمل السعر كيخلي الربح يكبر (trailing)  |
 //| - حد خسارة للسلة + حد يومي + وقاف مؤقت وقت القفزات/السبريد الكبير  |
 //+------------------------------------------------------------------+
 #property copyright "demo"
-#property version   "2.00"
+#property version   "3.00"
 #property strict
 #include <Trade/Trade.mqh>
 
 input double InpLot            = 0.01;   // لوت لكل أمر
 input double InpStepATR        = 0.50;   // الخطوة = هاد الرقم x ATR(M5)
-input double InpMinStepUSD     = 0.70;   // أقل خطوة بالدولار (باش السبريد ما ياكلهاش)
+input double InpMinStepUSD     = 0.40;   // أقل خطوة بالدولار (باش السبريد ما ياكلهاش)
 input double InpMaxStepUSD     = 3.00;   // أكبر خطوة بالدولار
 input int    InpMaxPerSide     = 3;      // أقصى أوامر فكل جهة
-input double InpBasketTpUSD    = 0.60;   // من هنا كيبدا يتبع الربح
-input double InpGiveBackUSD    = 0.20;   // كيسد ملي الربح ينقص هاد المبلغ من القمة
+input double InpBasketTpUSD    = 0.40;   // من هنا كيبدا يتبع الربح
+input double InpGiveBackUSD    = 0.15;   // كيسد ملي الربح ينقص هاد المبلغ من القمة
 input double InpMaxTpUSD       = 3.00;   // سد الكل نهائيا فهاد الربح
-input double InpBasketMaxLoss  = 2.50;   // سد الكل ملي الخسارة توصل هنا
+input double InpBasketMaxLoss  = 1.00;   // سد الكل ملي الخسارة توصل هنا
 input double InpDailyLossUSD   = 5.0;    // حد الخسارة اليومي (0 = بلا)
 input int    InpMaxSpreadPts   = 100;    // أقصى سبريد
 input double InpSpikeATR       = 2.5;    // وقف الأوامر الجديدة إلا شمعة M5 فاتت هاد الرقم x ATR
-input int    InpCooldownMin    = 5;      // راحة بعد سد بخسارة (دقايق)
+input int    InpCooldownMin    = 1;      // راحة بعد سد بخسارة (دقايق)
 input int    InpReanchorMin    = 5;      // وقت فارغ: كنعاودو نحسبو نقطة البداية كل كم دقيقة
 input double InpEmergencyUSD   = 6.0;    // ستوب طوارئ فالسيرفر لكل أمر (0 = بلا)
 input long   InpMagic          = 770033;
@@ -141,6 +141,17 @@ void OnTick()
    { g_anchor = mid; g_anchorT = TimeCurrent(); }
 
    double em = (InpEmergencyUSD > 0) ? InpEmergencyUSD / per : 0;
+
+   // أول أمر فورا: فاتجاه آخر شمعة M1 سالية (ما كيتسناش الحركة)
+   if(nb + ns == 0)
+   {
+      double o1 = iOpen(_Symbol, PERIOD_M1, 1), c1 = iClose(_Symbol, PERIOD_M1, 1);
+      bool up = (c1 >= o1);
+      double sl0 = 0;
+      if(up)  { if(em > 0) sl0 = NormalizeDouble(ask - em, _Digits); if(trade.Buy(InpLot, _Symbol, 0, sl0, 0, "Basket B0"))  PrintFormat("أول شراء @ %.2f", ask); }
+      else    { if(em > 0) sl0 = NormalizeDouble(bid + em, _Digits); if(trade.Sell(InpLot, _Symbol, 0, sl0, 0, "Basket S0")) PrintFormat("أول بيع @ %.2f", bid); }
+      return;
+   }
 
    double refBuy = (nb > 0) ? lowBuy : g_anchor;
    if(nb < InpMaxPerSide && ask <= refBuy - step)
