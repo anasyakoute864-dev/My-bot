@@ -1,12 +1,12 @@
 //+------------------------------------------------------------------+
-//| BasketEA.mq5 v4.00 - دفعة صفقات مع الشموع (M1 + M5)               |
+//| BasketEA.mq5 v5.00 - دفعة صفقات مع الشموع (M1 + M5)               |
 //| - ملي شمعة M1 وشمعة M5 يمشيو فنفس الاتجاه: كيفتح دفعة (8 صفقات)    |
 //| - كل صفقة عندها ستوب خسارة خاص بها                                 |
 //| - ملي المجموع يربح: كيسد الكل (وكيتبع القمة شوية) وكيعاود يفتح فورا|
 //| - قواعد: سبريد، stops level، مارجن، حد يومي، حد خسارة للدفعة       |
 //+------------------------------------------------------------------+
 #property copyright "demo"
-#property version   "4.00"
+#property version   "5.00"
 #property strict
 #include <Trade/Trade.mqh>
 
@@ -22,6 +22,10 @@ input int    InpMaxSpreadPts    = 100;    // أقصى سبريد
 input double InpMarginKeepPct   = 50;     // خلي على الأقل هاد % من الإكويتي مارجن حر
 input int    InpCooldownSec     = 3;      // راحة بعد ربح (ثواني)
 input int    InpLossCooldownSec = 60;     // راحة بعد خسارة (ثواني)
+input double InpTrailStartUSD   = 0.40;   // كل صفقة كتبدا تتبع السعر ملي تربح هادا (بالدولار)
+input double InpTrailUSD        = 0.25;   // الستوب كيبقى وراء السعر بهاد المبلغ
+input double InpPyramidStepUSD  = 0.60;   // زيد صفقة جديدة كل ما يمشي السعر هاد الخطوة فنفس الاتجاه
+input int    InpMaxTotal        = 12;     // أقصى عدد صفقات مفتوحة
 input long   InpMagic           = 770033;
 
 CTrade   trade;
@@ -123,6 +127,49 @@ void OpenBatch(int dir)
    if(opened > 0) PrintFormat("فتحنا %d صفقة %s", opened, dir > 0 ? "شراء" : "بيع");
 }
 
+bool OpenOne(int dir)
+{
+   double per = PerUSD(); if(per <= 0) return false;
+   double lot = NormLot();
+   double minDist = (double)SymbolInfoInteger(_Symbol, SYMBOL_TRADE_STOPS_LEVEL) * _Point;
+   double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK), bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+   double slDist = InpPerTradeLossUSD / per;
+   bool buy = (dir > 0);
+   double price = buy ? ask : bid;
+   if(slDist <= minDist + (ask - bid)) return false;
+   if(!MarginOK(buy, lot, price)) return false;
+   double sl = NormalizeDouble(buy ? price - slDist : price + slDist, _Digits);
+   return buy ? trade.Buy(lot, _Symbol, 0, sl, 0, "Pyr B") : trade.Sell(lot, _Symbol, 0, sl, 0, "Pyr S");
+}
+
+// ستوب متحرك لكل صفقة: كيتبع السعر ملي تربح
+void TrailAll()
+{
+   double per = PerUSD(); if(per <= 0) return;
+   double startD = InpTrailStartUSD / per, trailD = InpTrailUSD / per;
+   double minDist = (double)SymbolInfoInteger(_Symbol, SYMBOL_TRADE_STOPS_LEVEL) * _Point;
+   double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK), bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {
+      ulong tk = PositionGetTicket(i);
+      if(tk == 0) continue;
+      if(PositionGetInteger(POSITION_MAGIC) != InpMagic || PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
+      double op = PositionGetDouble(POSITION_PRICE_OPEN), sl = PositionGetDouble(POSITION_SL), tp = PositionGetDouble(POSITION_TP);
+      if(PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY)
+      {
+         if(bid - op < startD) continue;
+         double ns = NormalizeDouble(bid - trailD, _Digits);
+         if((sl == 0 || ns > sl) && ns < bid - minDist) trade.PositionModify(tk, ns, tp);
+      }
+      else
+      {
+         if(op - ask < startD) continue;
+         double ns = NormalizeDouble(ask + trailD, _Digits);
+         if((sl == 0 || ns < sl) && ns > ask + minDist) trade.PositionModify(tk, ns, tp);
+      }
+   }
+}
+
 int OnInit()
 {
    if(!MQLInfoInteger(MQL_TRADE_ALLOWED) || !TerminalInfoInteger(TERMINAL_TRADE_ALLOWED))
@@ -148,7 +195,30 @@ void OnTick()
          if(pl > g_peak) g_peak = pl;
          if(pl <= g_peak - InpGiveBackUSD) { CloseAll(StringFormat("ربح %.2f$ (قمة %.2f$)", pl, g_peak), false); return; }
       }
-      return;   // دفعة مفتوحة: ما نزيدوش
+      TrailAll();
+      // هرم: زيد صفقة كل خطوة فاتجاه الصفقات + الشموع
+      if(n < InpMaxTotal && TimeCurrent() >= g_pauseUntil
+         && (int)SymbolInfoInteger(_Symbol, SYMBOL_SPREAD) <= InpMaxSpreadPts)
+      {
+         int pdir = 0; double ext = 0; double per = PerUSD();
+         for(int i = PositionsTotal() - 1; i >= 0 && per > 0; i--)
+         {
+            ulong tk = PositionGetTicket(i);
+            if(tk == 0 || PositionGetInteger(POSITION_MAGIC) != InpMagic || PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
+            double po = PositionGetDouble(POSITION_PRICE_OPEN);
+            int dd = (PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY) ? 1 : -1;
+            if(pdir == 0) { pdir = dd; ext = po; }
+            else if(dd == pdir) ext = (dd > 0) ? MathMax(ext, po) : MathMin(ext, po);
+         }
+         int d1 = Dir(PERIOD_M1), d5 = Dir(PERIOD_M5);
+         if(pdir != 0 && d1 == pdir && d5 == pdir)
+         {
+            double stepD = InpPyramidStepUSD;
+            double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK), bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+            if((pdir > 0 && ask >= ext + stepD) || (pdir < 0 && bid <= ext - stepD)) OpenOne(pdir);
+         }
+      }
+      return;
    }
    g_peak = 0;
 
