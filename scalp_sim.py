@@ -1,7 +1,8 @@
 """محاكاة ScalpPowerEA على الذهب 1د (yfinance GC=F آخر 7 أيام) بتجربة عدة ستوبات/أهداف.
 مسار السعر داخل الشمعة تقريبي: O -> (L ثم H إلا صاعدة، H ثم L إلا نازلة) -> C بخطوات 0.1$. السبريد 0.32$. النتيجة لكل 0.01 لوت."""
 import itertools, sys, numpy as np, pandas as pd, yfinance as yf
-SPREAD = 0.32; STEP_PX = 0.10; MAXOPEN = 10
+import os
+SPREAD = float(os.getenv("SPREAD", "0.32")); STEP_PX = 0.10; MAXOPEN = 10
 
 def load():
     df = yf.download("GC=F", period="7d", interval="1m", progress=False, auto_adjust=False)
