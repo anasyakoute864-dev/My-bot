@@ -55,7 +55,9 @@ def stats(a):
     if len(a) == 0: return (0, 0.0, 0.0)
     return (len(a), 100 * (a > 0).mean(), a.sum())
 
-if __name__ == "__main__":
+if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "both":
+    pass
+elif __name__ == "__main__":
     df = load(); print("bars", len(df), df.index[0], df.index[-1])
     ticks = build(df); print("ticks", len(ticks))
     half = len(ticks) // 2
@@ -74,3 +76,41 @@ if __name__ == "__main__":
     print("الإعداد الحالي SL0.6 TP0.5 step0.25 first0.2 (خاصو 0.25): ", [(round(r[0], 1), r[5], round(r[6])) for r in rows if r[1] == 0.6 and r[2] == 0.5 and r[3] == 0.25 and r[4] == 0.2])
     pos = sum(1 for r in rows if r[0] > 0 and r[7] > 0 and r[8] > 0)
     print(f"تركيبات رابحة فالنصفين: {pos} من {len(rows)}")
+
+
+def sim_both(ticks, sl, tp, a):
+    """شراء وبيع معلقين: كل جهة صفقة وحدة. الدخول ملي السعر يعدّي المرجع بـ a، السد على ربح tp أو خسارة sl."""
+    pnl = []; buy = None; sell = None; rb = ticks[0][0]; rs = ticks[0][0]
+    for p, bo, bi in ticks:
+        bid = p; ask = p + SPREAD
+        if buy:
+            if bid >= buy[1] + tp: pnl.append(tp); buy = None; rb = bid
+            elif bid <= buy[1] - sl: pnl.append(-sl); buy = None; rb = bid
+        if sell:
+            if ask <= sell[1] - tp: pnl.append(tp); sell = None; rs = bid
+            elif ask >= sell[1] + sl: pnl.append(-sl); sell = None; rs = bid
+        if not buy:
+            if ask >= rb + a: buy = (1, ask)
+            elif bid < rb - 3: rb = bid + 0  # تتبع المرجع نازل
+        if not sell:
+            if bid <= rs - a: sell = (-1, bid)
+            elif bid > rs + 3: rs = bid
+    return np.array(pnl)
+
+
+def run_both():
+    df = load(); ticks = build(df); half = len(ticks) // 2
+    rows = []
+    for sl, tp, a in itertools.product([1.0, 2.0, 3.0, 5.0], [0.1, 0.2, 0.4, 0.6], [0.1, 0.3]):
+        n, w, net = stats(sim_both(ticks, sl, tp, a))
+        _, _, n1 = stats(sim_both(ticks[:half], sl, tp, a)); _, _, n2 = stats(sim_both(ticks[half:], sl, tp, a))
+        rows.append((net, sl, tp, a, n, w, n1, n2))
+    rows.sort(reverse=True)
+    print("== شراء+بيع معلقين، سد على ربح صغير ==")
+    for r in rows[:8]: print(f"{r[0]:8.1f} | SL{r[1]} TP{r[2]} a{r[3]} | {r[4]} صفقة {r[5]:.0f}% | {r[6]:.1f} {r[7]:.1f}")
+    print("الأسوأ:", [(round(r[0]), r[1], r[2]) for r in rows[-3:]])
+    print("رابحة فالنصفين:", sum(1 for r in rows if r[0] > 0 and r[6] > 0 and r[7] > 0), "من", len(rows))
+
+
+if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "both":
+    run_both()

@@ -14,4 +14,4 @@ jobs:
           python-version: "3.11"
       - run: pip install yfinance pandas numpy
       - name: run
-        run: python scalp_sim.py | tee results/scalp_sim.txt
+        run: python scalp_sim.py both | tee results/scalp_sim_both.txt
