@@ -1,12 +1,12 @@
 //+------------------------------------------------------------------+
-//| ScalpPowerEA.mq5 v1.10 - على أساس الفيديو (Scalping power Bot)    |
+//| ScalpPowerEA.mq5 v1.20 - على أساس الفيديو (Scalping power Bot)    |
 //| - دخول أثناء الشمعة (ماشي بعد ما تسد)، بخطوة صغيرة فاتجاه الحركة   |
 //| - صفقة جديدة كل ما يمشي السعر خطوة، وكل صفقة عندها ستوب متحرك     |
 //| - ما كاين لا دفعات لا سد جماعي: كل صفقة كتسد بستوبها الخاص          |
 //| - فقط قواعد الأمان: سبريد، مارجن، stops level، حد يومي             |
 //+------------------------------------------------------------------+
 #property copyright "demo"
-#property version   "1.10"
+#property version   "1.20"
 #property strict
 #include <Trade/Trade.mqh>
 
@@ -15,6 +15,7 @@ input double InpStepUSD        = 0.25;   // صفقة جديدة كل ما يمش
 input double InpFirstMoveUSD   = 0.20;   // أول دخول: حركة السعر من فتحة شمعة M1 الحالية
 input double InpStartSLUSD     = 0.60;   // الستوب الأول لكل صفقة (بالسعر، خاصو يكون > stops level + السبريد)
 input double InpTakeProfitUSD  = 0.50;   // هدف الربح لكل صفقة: كتسد وحدها ملي تربح هادا (0 = بلا)
+input double InpQuickCloseUSD   = 0.40;   // سد أي صفقة ملي تربح هاد المسافة (بالسعر)، صغيرة ولا كبيرة. 0 = بلا
 input double InpTrailStartUSD  = 0.25;   // ملي الصفقة تربح هادا كيبدا الستوب يتبع
 input double InpTrailUSD       = 0.22;   // مسافة الستوب المتحرك وراء السعر
 input int    InpMaxOpen        = 10;     // أقصى صفقات مفتوحة
@@ -68,6 +69,12 @@ void TrailAll()
       if(tk == 0) continue;
       if(PositionGetInteger(POSITION_MAGIC) != InpMagic || PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
       double op = PositionGetDouble(POSITION_PRICE_OPEN), sl = PositionGetDouble(POSITION_SL), tp = PositionGetDouble(POSITION_TP);
+      if(InpQuickCloseUSD > 0)
+      {
+         bool isBuy = (PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY);
+         double gain = isBuy ? bid - op : op - ask;
+         if(gain >= InpQuickCloseUSD) { if(trade.PositionClose(tk)) PrintFormat("سدينا على ربح %.2f", gain); continue; }
+      }
       if(PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY)
       {
          if(bid - op < InpTrailStartUSD) continue;
