@@ -2,10 +2,10 @@
 مسار السعر داخل الشمعة تقريبي: O -> (L ثم H إلا صاعدة، H ثم L إلا نازلة) -> C بخطوات 0.1$. السبريد 0.32$. النتيجة لكل 0.01 لوت."""
 import itertools, sys, numpy as np, pandas as pd, yfinance as yf
 import os
-SPREAD = float(os.getenv("SPREAD", "0.32")); STEP_PX = 0.10; MAXOPEN = 10
+SPREAD = float(os.getenv("SPREAD", "0.32")); SC = float(os.getenv("SCALE", "1")); STEP_PX = 0.10 * SC; MAXOPEN = 10; SYM = os.getenv("SYM", "GC=F")
 
 def load():
-    df = yf.download("GC=F", period="7d", interval="1m", progress=False, auto_adjust=False)
+    df = yf.download(SYM, period="7d", interval="1m", progress=False, auto_adjust=False)
     if isinstance(df.columns, pd.MultiIndex): df.columns = df.columns.get_level_values(0)
     return df[["Open", "High", "Low", "Close"]].dropna()
 
@@ -63,7 +63,7 @@ elif __name__ == "__main__":
     ticks = build(df); print("ticks", len(ticks))
     half = len(ticks) // 2
     rows = []
-    for sl, tp, step, first in itertools.product([0.6, 1.0, 1.5, 2.5, 4.0], [0.5, 1.0, 1.5, 2.5], [0.25, 0.5, 1.0], [0.2, 0.5]):
+    for sl, tp, step, first in itertools.product([x*SC for x in [0.6, 1.0, 1.5, 2.5, 4.0]], [x*SC for x in [0.5, 1.0, 1.5, 2.5]], [x*SC for x in [0.25, 0.5, 1.0]], [x*SC for x in [0.2, 0.5]]):
         a = sim(ticks, sl, tp, step, first)
         n, w, net = stats(a)
         n1, w1, net1 = stats(sim(ticks[:half], sl, tp, step, first)); n2, w2, net2 = stats(sim(ticks[half:], sl, tp, step, first))

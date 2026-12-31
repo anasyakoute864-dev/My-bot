@@ -9,7 +9,7 @@ jobs:
     timeout-minutes: 40
     strategy:
       matrix:
-        spread: ["0.05", "0.10", "0.20"]
+        spread: ["5", "15", "30"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -19,7 +19,9 @@ jobs:
       - name: run
         env:
           SPREAD: ${{ matrix.spread }}
+          SYM: BTC-USD
+          SCALE: "50"
         run: |
           echo "SPREAD=$SPREAD"
           python scalp_sim.py | tail -22
-          python scalp_sim.py both | tail -14
+          true
