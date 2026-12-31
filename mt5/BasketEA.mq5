@@ -1,12 +1,12 @@
 //+------------------------------------------------------------------+
-//| BasketEA.mq5 v5.00 - دفعة صفقات مع الشموع (M1 + M5)               |
+//| BasketEA.mq5 v5.10 - دفعة صفقات مع الشموع (M1 + M5)               |
 //| - ملي شمعة M1 وشمعة M5 يمشيو فنفس الاتجاه: كيفتح دفعة (8 صفقات)    |
 //| - كل صفقة عندها ستوب خسارة خاص بها                                 |
 //| - ملي المجموع يربح: كيسد الكل (وكيتبع القمة شوية) وكيعاود يفتح فورا|
 //| - قواعد: سبريد، stops level، مارجن، حد يومي، حد خسارة للدفعة       |
 //+------------------------------------------------------------------+
 #property copyright "demo"
-#property version   "5.00"
+#property version   "5.10"
 #property strict
 #include <Trade/Trade.mqh>
 
@@ -26,10 +26,13 @@ input double InpTrailStartUSD   = 0.40;   // كل صفقة كتبدا تتبع �
 input double InpTrailUSD        = 0.25;   // الستوب كيبقى وراء السعر بهاد المبلغ
 input double InpPyramidStepUSD  = 0.60;   // زيد صفقة جديدة كل ما يمشي السعر هاد الخطوة فنفس الاتجاه
 input int    InpMaxTotal        = 12;     // أقصى عدد صفقات مفتوحة
+input bool   InpUseM5          = true;   // true = لازم شمعة M5 توافق M1 (false = M1 وحدها)
 input long   InpMagic           = 770033;
 
 CTrade   trade;
 double   g_peak = 0;
+datetime g_lastLog = 0;
+void Why(string m){ if(TimeCurrent() - g_lastLog >= 30){ g_lastLog = TimeCurrent(); Print("ما فتحش حيت: ", m);} }
 datetime g_pauseUntil = 0;
 
 double PerUSD()
@@ -223,15 +226,16 @@ void OnTick()
    g_peak = 0;
 
    // 2) القواعد قبل الفتح
-   if(!MQLInfoInteger(MQL_TRADE_ALLOWED) || !TerminalInfoInteger(TERMINAL_TRADE_ALLOWED)) return;
-   if(SymbolInfoInteger(_Symbol, SYMBOL_TRADE_MODE) != SYMBOL_TRADE_MODE_FULL) return;
-   if(TimeCurrent() < g_pauseUntil) return;
-   if((int)SymbolInfoInteger(_Symbol, SYMBOL_SPREAD) > InpMaxSpreadPts) return;
-   if(InpDailyLossUSD > 0 && TodayPL() <= -InpDailyLossUSD) return;
+   if(!MQLInfoInteger(MQL_TRADE_ALLOWED) || !TerminalInfoInteger(TERMINAL_TRADE_ALLOWED)) { Why("Algo Trading مسدود (الزر خاصو يكون أخضر + Allow Algo Trading)"); return; }
+   if(SymbolInfoInteger(_Symbol, SYMBOL_TRADE_MODE) != SYMBOL_TRADE_MODE_FULL) { Why("السوق مسدود/التداول ممنوع على هاد الرمز"); return; }
+   if(TimeCurrent() < g_pauseUntil) { Why("فترة راحة"); return; }
+   if((int)SymbolInfoInteger(_Symbol, SYMBOL_SPREAD) > InpMaxSpreadPts) { Why("السبريد كبير: " + (string)SymbolInfoInteger(_Symbol, SYMBOL_SPREAD) + " نقطة"); return; }
+   if(InpDailyLossUSD > 0 && TodayPL() <= -InpDailyLossUSD) { Why("وصلنا حد الخسارة اليومي"); return; }
 
    // 3) الاتجاه: شمعة M1 وشمعة M5 فنفس الجهة
    int d1 = Dir(PERIOD_M1), d5 = Dir(PERIOD_M5);
-   if(d1 == 0 || d1 != d5) return;
+   if(!InpUseM5) d5 = d1;
+   if(d1 == 0 || d1 != d5) { Why(StringFormat("M1 و M5 ما متفقينش (M1=%d, M5=%d)", d1, d5)); return; }
    OpenBatch(d1);
 }
 //+------------------------------------------------------------------+
