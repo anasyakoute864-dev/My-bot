@@ -1,21 +1,22 @@
 //+------------------------------------------------------------------+
-//| ScalpPowerEA.mq5 v1.00 - على أساس الفيديو (Scalping power Bot)    |
+//| ScalpPowerEA.mq5 v1.10 - على أساس الفيديو (Scalping power Bot)    |
 //| - دخول أثناء الشمعة (ماشي بعد ما تسد)، بخطوة صغيرة فاتجاه الحركة   |
 //| - صفقة جديدة كل ما يمشي السعر خطوة، وكل صفقة عندها ستوب متحرك     |
 //| - ما كاين لا دفعات لا سد جماعي: كل صفقة كتسد بستوبها الخاص          |
 //| - فقط قواعد الأمان: سبريد، مارجن، stops level، حد يومي             |
 //+------------------------------------------------------------------+
 #property copyright "demo"
-#property version   "1.00"
+#property version   "1.10"
 #property strict
 #include <Trade/Trade.mqh>
 
 input double InpLot            = 0.01;   // لوت لكل صفقة
 input double InpStepUSD        = 0.25;   // صفقة جديدة كل ما يمشي السعر هاد الخطوة
 input double InpFirstMoveUSD   = 0.20;   // أول دخول: حركة السعر من فتحة شمعة M1 الحالية
-input double InpStartSLUSD     = 0.70;   // الستوب الأول لكل صفقة (بالسعر، خاصو يكون > stops level + السبريد)
-input double InpTrailStartUSD  = 0.30;   // ملي الصفقة تربح هادا كيبدا الستوب يتبع
-input double InpTrailUSD       = 0.25;   // مسافة الستوب المتحرك وراء السعر
+input double InpStartSLUSD     = 0.60;   // الستوب الأول لكل صفقة (بالسعر، خاصو يكون > stops level + السبريد)
+input double InpTakeProfitUSD  = 0.50;   // هدف الربح لكل صفقة: كتسد وحدها ملي تربح هادا (0 = بلا)
+input double InpTrailStartUSD  = 0.25;   // ملي الصفقة تربح هادا كيبدا الستوب يتبع
+input double InpTrailUSD       = 0.22;   // مسافة الستوب المتحرك وراء السعر
 input int    InpMaxOpen        = 10;     // أقصى صفقات مفتوحة
 input double InpDailyLossUSD   = 10.0;   // حد الخسارة اليومي (0 = بلا)
 input int    InpMaxSpreadPts   = 100;    // أقصى سبريد
@@ -91,7 +92,9 @@ bool OpenOne(bool buy)
    if(InpStartSLUSD <= minDist + (ask - bid)) { Why("InpStartSLUSD صغير على قواعد البروكر، كبّرو"); return false; }
    if(!MarginOK(buy, lot, price)) { Why("المارجن ما كيكفيش"); return false; }
    double sl = NormalizeDouble(buy ? price - InpStartSLUSD : price + InpStartSLUSD, _Digits);
-   bool ok = buy ? trade.Buy(lot, _Symbol, 0, sl, 0, "SP B") : trade.Sell(lot, _Symbol, 0, sl, 0, "SP S");
+   double tp = 0;
+   if(InpTakeProfitUSD > minDist) tp = NormalizeDouble(buy ? price + InpTakeProfitUSD : price - InpTakeProfitUSD, _Digits);
+   bool ok = buy ? trade.Buy(lot, _Symbol, 0, sl, tp, "SP B") : trade.Sell(lot, _Symbol, 0, sl, tp, "SP S");
    if(!ok) Print("رفض البروكر: ", trade.ResultRetcodeDescription());
    return ok;
 }
