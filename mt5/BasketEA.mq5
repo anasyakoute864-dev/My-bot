@@ -1,31 +1,55 @@
 //+------------------------------------------------------------------+
-//| BasketEA.mq5 - سلة شراء وبيع: كيزيد أمر كل خطوة، كيسد الكل       |
-//| ملي مجموع الربح يوصل الهدف، وكيسد الكل إلا الخسارة وصلات الحد.   |
-//| تنبيه: الحد الأقصى للخسارة ماشي مضمون (سلبياج/قفزات الأخبار).     |
+//| BasketEA.mq5 v2.00 - سلة شراء وبيع                                |
+//| - الخطوة كتتبدل مع حركة السوق (ATR)                               |
+//| - كيسد الكل على الربح، وإلا كمل السعر كيخلي الربح يكبر (trailing)  |
+//| - حد خسارة للسلة + حد يومي + وقاف مؤقت وقت القفزات/السبريد الكبير  |
 //+------------------------------------------------------------------+
 #property copyright "demo"
-#property version   "1.00"
+#property version   "2.00"
 #property strict
 #include <Trade/Trade.mqh>
 
 input double InpLot            = 0.01;   // لوت لكل أمر
-input double InpStepUSD        = 0.80;   // الخطوة بين الأوامر (حركة السعر بالدولار)
-input int    InpMaxPerSide     = 3;      // أقصى عدد أوامر شراء، ونفسو للبيع
-input double InpBasketTpUSD    = 0.60;   // سد الكل ملي المجموع يوصل هاد الربح
-input double InpBasketMaxLoss  = 2.50;   // سد الكل ملي الخسارة تفوت هاد المبلغ (1$ ما كتكفيش مع السبريد)
-input double InpDailyLossUSD   = 5.0;    // حد الخسارة اليومي (0 = بلا حد)
+input double InpStepATR        = 0.50;   // الخطوة = هاد الرقم x ATR(M5)
+input double InpMinStepUSD     = 0.70;   // أقل خطوة بالدولار (باش السبريد ما ياكلهاش)
+input double InpMaxStepUSD     = 3.00;   // أكبر خطوة بالدولار
+input int    InpMaxPerSide     = 3;      // أقصى أوامر فكل جهة
+input double InpBasketTpUSD    = 0.60;   // من هنا كيبدا يتبع الربح
+input double InpGiveBackUSD    = 0.20;   // كيسد ملي الربح ينقص هاد المبلغ من القمة
+input double InpMaxTpUSD       = 3.00;   // سد الكل نهائيا فهاد الربح
+input double InpBasketMaxLoss  = 2.50;   // سد الكل ملي الخسارة توصل هنا
+input double InpDailyLossUSD   = 5.0;    // حد الخسارة اليومي (0 = بلا)
 input int    InpMaxSpreadPts   = 100;    // أقصى سبريد
-input double InpEmergencyUSD   = 6.0;    // ستوب طوارئ لكل أمر فالسيرفر (إلا طفى الكمبيوتر). 0 = بلا
+input double InpSpikeATR       = 2.5;    // وقف الأوامر الجديدة إلا شمعة M5 فاتت هاد الرقم x ATR
+input int    InpCooldownMin    = 5;      // راحة بعد سد بخسارة (دقايق)
+input int    InpReanchorMin    = 5;      // وقت فارغ: كنعاودو نحسبو نقطة البداية كل كم دقيقة
+input double InpEmergencyUSD   = 6.0;    // ستوب طوارئ فالسيرفر لكل أمر (0 = بلا)
 input long   InpMagic          = 770033;
 
-CTrade trade;
-double g_anchor = 0;
+CTrade   trade;
+int      g_atr = INVALID_HANDLE;
+double   g_anchor = 0, g_peak = 0;
+datetime g_anchorT = 0, g_pauseUntil = 0;
 
-//+------------------------------------------------------------------+
-double PerUSD()      // خسارة/ربح الأمر لكل 1$ حركة
+double PerUSD()
 {
    double tv = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_VALUE), ts = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE);
    return (tv > 0 && ts > 0) ? InpLot * tv / ts : 0;
+}
+
+double Atr(int shift = 1)
+{
+   double b[]; if(g_atr == INVALID_HANDLE) return 0;
+   if(CopyBuffer(g_atr, 0, shift, 1, b) != 1) return 0;
+   return b[0];
+}
+
+bool Spike(double atr)
+{
+   if(atr <= 0) return false;
+   double h[], l[];
+   if(CopyHigh(_Symbol, PERIOD_M5, 1, 1, h) != 1 || CopyLow(_Symbol, PERIOD_M5, 1, 1, l) != 1) return false;
+   return (h[0] - l[0]) > InpSpikeATR * atr;
 }
 
 void Scan(int &nb, int &ns, double &lowBuy, double &highSell, double &pl)
@@ -38,12 +62,12 @@ void Scan(int &nb, int &ns, double &lowBuy, double &highSell, double &pl)
       if(PositionGetInteger(POSITION_MAGIC) != InpMagic || PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
       double po = PositionGetDouble(POSITION_PRICE_OPEN);
       pl += PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP);
-      if(PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY)  { nb++; lowBuy = MathMin(lowBuy, po); }
-      else                                                         { ns++; highSell = MathMax(highSell, po); }
+      if(PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY) { nb++; lowBuy = MathMin(lowBuy, po); }
+      else                                                        { ns++; highSell = MathMax(highSell, po); }
    }
 }
 
-void CloseAll(string why)
+void CloseAll(string why, bool loss)
 {
    for(int i = PositionsTotal() - 1; i >= 0; i--)
    {
@@ -53,7 +77,8 @@ void CloseAll(string why)
       if(!trade.PositionClose(tk)) PrintFormat("فشل السد #%I64u خطأ %d", tk, GetLastError());
    }
    PrintFormat("سدينا السلة: %s", why);
-   g_anchor = 0;
+   g_anchor = 0; g_peak = 0;
+   if(loss && InpCooldownMin > 0) g_pauseUntil = TimeCurrent() + InpCooldownMin * 60;
 }
 
 double TodayPL()
@@ -75,8 +100,12 @@ int OnInit()
 {
    trade.SetExpertMagicNumber(InpMagic);
    trade.SetDeviationInPoints(30);
+   g_atr = iATR(_Symbol, PERIOD_M5, 14);
+   if(g_atr == INVALID_HANDLE) return INIT_FAILED;
    return INIT_SUCCEEDED;
 }
+
+void OnDeinit(const int reason) { if(g_atr != INVALID_HANDLE) IndicatorRelease(g_atr); }
 
 void OnTick()
 {
@@ -84,36 +113,46 @@ void OnTick()
    int nb, ns; double lowBuy, highSell, pl;
    Scan(nb, ns, lowBuy, highSell, pl);
 
-   // 1) إدارة السلة
+   // 1) إدارة السلة (كل tick)
    if(nb + ns > 0)
    {
-      if(pl >= InpBasketTpUSD)      { CloseAll(StringFormat("ربح %.2f$", pl)); return; }
-      if(pl <= -InpBasketMaxLoss)   { CloseAll(StringFormat("خسارة %.2f$", pl)); return; }
+      if(pl <= -InpBasketMaxLoss)  { CloseAll(StringFormat("خسارة %.2f$", pl), true); return; }
+      if(pl >= InpMaxTpUSD)        { CloseAll(StringFormat("ربح كبير %.2f$", pl), false); return; }
+      if(pl >= InpBasketTpUSD)
+      {
+         if(pl > g_peak) g_peak = pl;
+         if(pl <= g_peak - InpGiveBackUSD) { CloseAll(StringFormat("ربح %.2f$ (قمة %.2f$)", pl, g_peak), false); return; }
+      }
    }
+   else g_peak = 0;
 
-   // 2) حماية
+   // 2) شروط فتح أوامر جديدة
+   if(TimeCurrent() < g_pauseUntil) return;
    if((int)SymbolInfoInteger(_Symbol, SYMBOL_SPREAD) > InpMaxSpreadPts) return;
    if(InpDailyLossUSD > 0 && TodayPL() <= -InpDailyLossUSD) return;
    double per = PerUSD(); if(per <= 0) return;
-   double step = InpStepUSD;
+   double atr = Atr(); if(atr <= 0) return;
+   if(Spike(atr)) return;
+   if(pl >= InpBasketTpUSD) return;   // قريب من الربح: ما نزيدوش أوامر
+
+   double step = MathMax(InpMinStepUSD, MathMin(InpMaxStepUSD, InpStepATR * atr));
    double mid = (ask + bid) / 2.0;
-   if(g_anchor == 0) g_anchor = mid;
+   if(nb + ns == 0 && (g_anchor == 0 || TimeCurrent() - g_anchorT >= InpReanchorMin * 60))
+   { g_anchor = mid; g_anchorT = TimeCurrent(); }
 
-   double sl_b = 0, sl_s = 0, em = (InpEmergencyUSD > 0) ? InpEmergencyUSD / per : 0;
+   double em = (InpEmergencyUSD > 0) ? InpEmergencyUSD / per : 0;
 
-   // 3) أوامر الشراء: ملي السعر ينزل خطوة
    double refBuy = (nb > 0) ? lowBuy : g_anchor;
    if(nb < InpMaxPerSide && ask <= refBuy - step)
    {
-      if(em > 0) sl_b = NormalizeDouble(ask - em, _Digits);
-      if(trade.Buy(InpLot, _Symbol, 0, sl_b, 0, "Basket B")) PrintFormat("شراء @ %.2f (عدد الشراء %d)", ask, nb + 1);
+      double sl = em > 0 ? NormalizeDouble(ask - em, _Digits) : 0;
+      if(trade.Buy(InpLot, _Symbol, 0, sl, 0, "Basket B")) PrintFormat("شراء @ %.2f (%d) خطوة %.2f", ask, nb + 1, step);
    }
-   // 4) أوامر البيع: ملي السعر يطلع خطوة
    double refSell = (ns > 0) ? highSell : g_anchor;
    if(ns < InpMaxPerSide && bid >= refSell + step)
    {
-      if(em > 0) sl_s = NormalizeDouble(bid + em, _Digits);
-      if(trade.Sell(InpLot, _Symbol, 0, sl_s, 0, "Basket S")) PrintFormat("بيع @ %.2f (عدد البيع %d)", bid, ns + 1);
+      double sl = em > 0 ? NormalizeDouble(bid + em, _Digits) : 0;
+      if(trade.Sell(InpLot, _Symbol, 0, sl, 0, "Basket S")) PrintFormat("بيع @ %.2f (%d) خطوة %.2f", bid, ns + 1, step);
    }
 }
 //+------------------------------------------------------------------+
